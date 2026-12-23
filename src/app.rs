@@ -404,6 +404,8 @@ impl App {
         self.taskbar = Some(bar);
         if self.view.level == Level::Away && self.store.settings.hide_when_away {
             let _ = unsafe { ShowWindow(widget, SW_HIDE) };
+            // Виджета нет, но окно всё равно должно открываться у часов.
+            self.widget_center = bar.tray_at;
             return;
         }
         let look = look(&bar);
