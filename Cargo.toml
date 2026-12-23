@@ -1,0 +1,51 @@
+[package]
+name = "budsbar"
+version = "0.1.0"
+edition = "2024"
+description = "Заряд Galaxy Buds на панели задач Windows 11"
+publish = false
+
+[lib]
+name = "budsbar"
+path = "src/lib.rs"
+
+[[bin]]
+name = "BudsBar"
+path = "src/main.rs"
+
+[dependencies]
+windows-numerics = "0.101"
+
+[dependencies.windows]
+version = "0.101"
+features = [
+    "Win32_Devices_Bluetooth",
+    "Win32_Foundation",
+    "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
