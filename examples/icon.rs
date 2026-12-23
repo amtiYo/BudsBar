@@ -34,10 +34,11 @@ fn draw(gfx: &Gfx, size: i32) -> windows::core::Result<Vec<u8>> {
     let k = size as f32 / 24.0;
     c.paint(Color(0.0, 0.0, 0.0, 0.0), |c| {
         c.fill(Rect::new(0.0, 0.0, 24.0 * k, 24.0 * k), 6.0 * k, Color::hex(0x1F2328, 1.0));
-        let fill = Fill { level: 0.62, color: Color::hex(0xFFFFFF, 1.0), empty: Color::hex(0xFFFFFF, 0.38) };
-        let unit = 17.6 / icons::whole_width(Form::Bean);
-        let top = (24.0 - icons::HEIGHT * unit) / 2.0;
-        icons::whole(c, Form::Bean, (3.2 * k, top * k), unit * k, [fill; 2]);
+        // Один наушник: пара в квадрате выходит мелкой и похожа на глаза.
+        let fill = Fill { level: 1.0, color: Color::hex(0xFFFFFF, 1.0), empty: Color::hex(0xFFFFFF, 0.45) };
+        let unit = 15.6 / icons::HEIGHT;
+        let left = (24.0 - icons::width(Form::Bean) * unit) / 2.0;
+        icons::bud(c, Form::Bean, false, (left * k, 4.2 * k), unit * k, fill);
     });
     let mut out = Vec::new();
     out.extend(40u32.to_le_bytes());
