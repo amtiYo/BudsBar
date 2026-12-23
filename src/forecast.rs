@@ -197,19 +197,9 @@ impl Forecast {
         ((minutes + ROUNDING) / match_minutes) as u32
     }
 
-    /// Проценты, на которых заканчивается каждая следующая игра, считая от нуля.
-    pub fn match_marks(&self, side: usize, match_minutes: f32) -> Vec<f32> {
-        let curve = self.read(side);
-        let (mut marks, mut spent) = (Vec::new(), 0.0);
-        for percent in 1..=100u8 {
-            let step = 60.0 / curve.rate(percent);
-            let next = (marks.len() + 1) as f32 * match_minutes;
-            if spent + step >= next - ROUNDING {
-                marks.push(percent as f32 - 1.0 + (next - spent) / step);
-            }
-            spent += step;
-        }
-        marks
+    /// На сколько минут хватает полностью заряженной батареи.
+    pub fn full_minutes(&self, side: usize) -> f32 {
+        self.read(side).minutes(100)
     }
 }
 
@@ -338,11 +328,12 @@ mod tests {
     }
 
     #[test]
-    fn marks_match_the_estimate() {
-        let f = Forecast::default();
-        let marks = f.match_marks(0, 40.0);
-        assert_eq!(marks.len(), 7); // 300 минут по 40, последняя игра не влезает целиком
-        assert!((marks[0] - 100.0 / 7.5).abs() < 0.1);
+    fn full_charge_lasts_as_long_as_the_estimate_says() {
+        let mut f = Forecast::default();
+        let now = drain(&mut f, 100, 60, 0.0, |p| if p > 80 { 25.0 } else { 12.0 });
+        f.pause();
+        let e = f.estimate(&both(100, 100), now).unwrap();
+        assert_eq!(e.minutes, f.full_minutes(e.side));
     }
 
     #[test]

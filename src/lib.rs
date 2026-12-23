@@ -8,6 +8,7 @@ pub mod icons;
 pub mod link;
 pub mod models;
 pub mod neighbors;
+pub mod report;
 pub mod settings;
 pub mod shell;
 pub mod sound;

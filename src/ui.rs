@@ -5,7 +5,7 @@ use crate::icons::{self, Fill};
 use crate::models::Form;
 use crate::settings::{SecondLine, Settings};
 use crate::theme::Theme;
-use crate::view::{Kind, Level, Part, View};
+use crate::view::{Gauge, Kind, Level, Part, View};
 
 /// Рисунок наушников целиком: пара или полноразмерные.
 fn headset(c: &mut Canvas, v: &View, t: &Theme, color: Color, at: (f32, f32), k: f32) {
@@ -168,6 +168,7 @@ pub enum Action {
     PlaySignal,
     Autostart,
     HideWhenAway,
+    CopyReport,
     Quit,
 }
 
@@ -266,7 +267,7 @@ pub fn main_page(c: &mut Canvas, v: &View, t: &Theme, name: &str, pointer: Point
     p.c.text(&v.footer, CAPTION, MARGIN, FOOTER_MID, Align::Left, t.muted);
     p.icon_button(glyph::SETTINGS, (RIGHT - 9.0, FOOTER_MID), Action::OpenSettings);
 
-    let Some((charge, marks)) = &v.gauge else {
+    let Some(games) = v.gauge else {
         headset(p.c, v, t, t.muted, (MID - icons::whole_width(v.form) * 1.25, 66.0), 2.5);
         p.c.text(&v.title, Font::display(20.0), MID, 148.0, Align::Center, t.text);
         p.c.text(&v.detail, BODY, MID, 176.0, Align::Center, t.muted);
@@ -278,7 +279,7 @@ pub fn main_page(c: &mut Canvas, v: &View, t: &Theme, name: &str, pointer: Point
     p.c.text(&v.detail, BODY, MARGIN, 83.0, Align::Left, t.muted);
     // Не акцентный цвет: у кого-то он оранжевый или красный и выглядел бы как предупреждение.
     let color = t.level_fill(v.level, t.good_fill);
-    gauge(p.c, t, Rect::new(MARGIN, 107.0, RIGHT - MARGIN, 8.0), *charge, marks, color);
+    gauge(p.c, t, Rect::new(MARGIN, 107.0, RIGHT - MARGIN, 8.0), games, color);
 
     let column = (RIGHT - MARGIN) / v.parts.len().max(1) as f32;
     for (i, part) in v.parts.iter().enumerate() {
@@ -309,27 +310,24 @@ fn item(c: &mut Canvas, t: &Theme, form: Form, part: &Part, headset_color: Color
 
 /// Шкала, разрезанная на игры: сколько целых кусков залито, на столько игр и хватит.
 /// Хвост, которого на целую игру мало, бледнее. Если кроме хвоста ничего нет, он яркий.
-fn gauge(c: &mut Canvas, t: &Theme, r: Rect, charge: f32, marks: &[f32], color: Color) {
+fn gauge(c: &mut Canvas, t: &Theme, r: Rect, gauge: Gauge, color: Color) {
     const CUT: f32 = 3.0;
     // Полноразмерным хватает и на сорок игр: такие мелкие куски уже не сосчитать.
-    let marks = if marks.len() > 12 { &[] } else { marks };
-    let nothing_whole = marks.first().is_none_or(|m| charge < *m);
-    let mut from = 0.0f32;
-    for (i, to) in marks.iter().copied().chain([1.0]).enumerate() {
-        let left = r.x + from * r.w + if i > 0 { CUT / 2.0 } else { 0.0 };
-        let right = r.x + to * r.w - if to < 1.0 { CUT / 2.0 } else { 0.0 };
-        if right - left > 1.0 {
-            let cell = Rect::new(left, r.y, right - left, r.h);
-            let radius = 4.0f32.min(cell.w / 2.0);
-            c.fill(cell, radius, t.faint.fade(0.6));
-            let filled = (r.x + charge * r.w).min(right) - left;
-            if filled > 0.5 {
-                let whole = charge >= to - 0.001 || nothing_whole;
-                let clip = Rect::new(left, r.y, filled, r.h);
-                c.clipped(clip, |c| c.fill(cell, radius, color.fade(if whole { 1.0 } else { 0.45 })));
-            }
+    let (cells, left) = match gauge.cells {
+        n @ 0..=13 => (n.max(1), gauge.left),
+        n => (1, gauge.left / n as f32),
+    };
+    let width = (r.w - CUT * (cells - 1) as f32) / cells as f32;
+    for i in 0..cells {
+        let cell = Rect::new(r.x + i as f32 * (width + CUT), r.y, width, r.h);
+        let radius = 4.0f32.min(width / 2.0);
+        c.fill(cell, radius, t.faint.fade(0.6));
+        let part = (left - i as f32).clamp(0.0, 1.0);
+        if part * width > 1.5 {
+            let bright = part > 0.999 || left < 1.0;
+            let clip = Rect::new(cell.x, cell.y, part * width, cell.h);
+            c.clipped(clip, |c| c.fill(cell, radius, color.fade(if bright { 1.0 } else { 0.45 })));
         }
-        from = to;
     }
 }
 
@@ -341,7 +339,10 @@ pub struct Toggles {
     pub hide: f32,
 }
 
-pub fn settings_page(c: &mut Canvas, s: &Settings, on: Toggles, t: &Theme, pointer: Pointer) -> Vec<Hit> {
+/// `copied`: отчёт только что попал в буфер обмена.
+pub fn settings_page(
+    c: &mut Canvas, s: &Settings, on: Toggles, copied: bool, t: &Theme, pointer: Pointer,
+) -> Vec<Hit> {
     let mut p = Page { c, t, pointer, hits: Vec::new() };
     p.icon_button(glyph::BACK, (MARGIN + 8.0, 28.0), Action::Back);
     p.c.text("Настройки", Font::text(15.0).bold(), MARGIN + 34.0, 28.0, Align::Left, t.text);
@@ -379,9 +380,14 @@ pub fn settings_page(c: &mut Canvas, s: &Settings, on: Toggles, t: &Theme, point
     p.toggle(y, on.hide, Action::HideWhenAway);
 
     p.footer();
-    let quit = "Закрыть BudsBar";
-    let width = p.c.measure(quit, CAPTION).ceil();
-    p.button(Rect::new(MARGIN - 10.0, FOOTER_MID - 16.0, width + 20.0, 32.0), Action::Quit);
-    p.c.text(quit, CAPTION, MARGIN, FOOTER_MID, Align::Left, t.text);
+    let [quit, report] = ["Закрыть BudsBar", "Скопировать отчёт"];
+    let [quit_width, report_width] = [quit, report].map(|s| p.c.measure(s, CAPTION).ceil());
+    let mut link = |text: &str, x: f32, width: f32, action| {
+        p.button(Rect::new(x - 10.0, FOOTER_MID - 16.0, width + 20.0, 32.0), action);
+        p.c.text(text, CAPTION, x + width / 2.0, FOOTER_MID, Align::Center, t.text);
+    };
+    link(quit, MARGIN, quit_width, Action::Quit);
+    // Ширина не зависит от надписи: кнопка не прыгает, когда та меняется.
+    link(if copied { "Скопировано" } else { report }, RIGHT - report_width, report_width, Action::CopyReport);
     p.hits
 }

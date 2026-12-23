@@ -52,6 +52,25 @@ pub struct Part {
     pub charging: bool,
 }
 
+/// Шкала в играх. Делить её по процентам нельзя: батарея садится неравномерно,
+/// и куски вышли бы разной длины, хотя каждый означает одну игру.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gauge {
+    /// На сколько целых игр хватает полной зарядки.
+    pub cells: u32,
+    /// Сколько игр осталось сейчас, с долями. Не больше, чем `cells`.
+    pub left: f32,
+}
+
+impl Gauge {
+    fn new(minutes: f32, full_minutes: f32, match_minutes: f32) -> Self {
+        let cells = Forecast::matches(full_minutes, match_minutes).max(1);
+        // Целых кусков на шкале ровно столько, сколько игр в заголовке.
+        let whole = Forecast::matches(minutes, match_minutes) as f32;
+        Self { cells, left: (minutes / match_minutes).max(whole).min(cells as f32) }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct View {
     pub level: Level,
@@ -64,8 +83,7 @@ pub struct View {
     pub second: Option<String>,
     pub title: String,
     pub detail: String,
-    /// Заряд того, кто сядет первым, и границы игр на шкале, всё от 0 до 1.
-    pub gauge: Option<(f32, Vec<f32>)>,
+    pub gauge: Option<Gauge>,
     pub parts: Vec<Part>,
     pub footer: String,
 }
@@ -100,7 +118,6 @@ pub fn build(input: &Input) -> View {
         1 => Level::LastMatch,
         _ => Level::Good,
     };
-    let marks = input.forecast.match_marks(estimate.side, match_minutes);
     let about = if estimate.trusted { "" } else { "примерно " };
 
     View {
@@ -127,7 +144,7 @@ pub fn build(input: &Input) -> View {
             _ => format!("Хватит на {}", count_accusative(matches)),
         },
         detail: detail(&estimate, matches, charging, input.clock),
-        gauge: Some((estimate.percent as f32 / 100.0, marks.iter().map(|m| m / 100.0).collect())),
+        gauge: Some(Gauge::new(estimate.minutes, input.forecast.full_minutes(estimate.side), match_minutes)),
         parts: parts(status, input),
         footer: format!("Расход {about}{}% в час", rate(estimate.rate)),
     }
@@ -234,7 +251,7 @@ fn rate(per_hour: f32) -> String {
     if per_hour < 9.5 { format!("{per_hour:.1}").replace('.', ",") } else { format!("{per_hour:.0}") }
 }
 
-fn duration(minutes: f32, unit: &str) -> String {
+pub fn duration(minutes: f32, unit: &str) -> String {
     match minutes as u32 {
         0 => "меньше минуты".into(),
         m if m < 60 => format!("{m} мин"),
@@ -243,7 +260,7 @@ fn duration(minutes: f32, unit: &str) -> String {
     }
 }
 
-fn ago(seconds: f64) -> String {
+pub fn ago(seconds: f64) -> String {
     match (seconds / 60.0).max(0.0) as u32 {
         0 => "Только что".into(),
         m @ 1..60 => format!("{m} мин назад"),
@@ -315,6 +332,28 @@ mod tests {
         assert_eq!(v.title, "Хватит на 4 игры");
         assert_eq!(v.detail, "Ещё примерно 3 ч 3 мин, до 19:23");
         assert_eq!(v.footer, "Расход примерно 20% в час");
+    }
+
+    #[test]
+    fn gauge_counts_the_same_matches_as_the_title() {
+        // Верх и середина шкалы садятся с разной скоростью.
+        let mut curves = crate::forecast::Curves::default();
+        for (i, hours) in [(6, 0.7), (7, 2.0), (8, 0.4)] {
+            curves[0].bands[i] = crate::forecast::Band { drop: 20.0, hours };
+            curves[1].bands[i] = crate::forecast::Band { drop: 20.0, hours };
+        }
+        let forecast = Forecast::new(5.0, curves);
+        let mut previous = 0.0;
+        for percent in 1..=100 {
+            let status = Status::pair(bud(percent), bud(percent), None);
+            let gauge = show(&status, &forecast, LOOKS).gauge.unwrap();
+            let minutes = forecast.estimate(&status, 0.0).unwrap().minutes;
+            assert_eq!(gauge.left as u32, Forecast::matches(minutes, 40.0).min(gauge.cells), "{percent}%");
+            assert!(gauge.left >= previous && gauge.left <= gauge.cells as f32, "{percent}%");
+            previous = gauge.left;
+        }
+        let full = show(&Status::pair(bud(100), bud(100), None), &forecast, LOOKS).gauge.unwrap();
+        assert_eq!(full.left, full.cells as f32, "полный заряд заполняет шкалу целиком");
     }
 
     #[test]

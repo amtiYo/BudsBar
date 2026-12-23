@@ -84,7 +84,7 @@ fn main() -> windows::core::Result<()> {
         let on = ui::Toggles { signal: 1.0, autostart: 1.0, hide: 0.0 };
         let pointer = ui::Pointer { hover: Some(ui::Action::Longer), focus: Some(ui::Action::Autostart), pressed: false };
         c.paint(sheet, |c| {
-            ui::settings_page(c, &Settings::default(), on, &theme, pointer);
+            ui::settings_page(c, &Settings::default(), on, false, &theme, pointer);
         });
         save(&c, &dir, &format!("flyout-settings-{suffix}"));
     }
@@ -106,7 +106,7 @@ fn main() -> windows::core::Result<()> {
     let mut c = flyout(&gfx)?;
     let on = ui::Toggles { signal: 1.0, ..Default::default() };
     let pointer = ui::Pointer { hover: Some(ui::Action::Longer), ..Default::default() };
-    c.paint(theme.sheet, |c| drop(ui::settings_page(c, &settings, on, &theme, pointer)));
+    c.paint(theme.sheet, |c| drop(ui::settings_page(c, &settings, on, false, &theme, pointer)));
     save(&c, &dir, "flyout-settings-contrast");
     Ok(())
 }

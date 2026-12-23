@@ -3,6 +3,7 @@
 
 use crate::forecast::{Band, Curve, Curves};
 use crate::models::{Channel, Form, Model};
+use crate::shell;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::ERROR_SUCCESS;
@@ -56,6 +57,11 @@ impl Memory {
     }
 }
 
+/// Папка программы. Больше она нигде ничего не хранит.
+pub fn home() -> PathBuf {
+    std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("BudsBar")
+}
+
 #[derive(Clone, Debug)]
 pub struct Store {
     path: PathBuf,
@@ -67,8 +73,7 @@ impl Store {
     /// Настройки пользователя. Файл старой версии, который лежал рядом с exe, переезжает сам.
     pub fn open() -> Self {
         let near = std::env::current_exe().unwrap_or_default().with_file_name("BudsBar.ini");
-        let home = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-        Self::moved(&near, home.join("BudsBar").join("BudsBar.ini"))
+        Self::moved(&near, home().join("BudsBar.ini"))
     }
 
     fn moved(old: &Path, new: PathBuf) -> Self {
@@ -237,13 +242,7 @@ fn autostart_command() -> HSTRING {
 
 /// Команда, записанная в автозапуск под нашим именем.
 fn autostart_entry() -> Option<String> {
-    let mut buf = [0u16; 1024];
-    let mut size = size_of_val(&buf) as u32;
-    let read = unsafe {
-        RegGetValueW(HKEY_CURRENT_USER, RUN, VALUE, RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as _), Some(&mut size))
-    };
-    let len = (size as usize / 2).saturating_sub(1).min(buf.len());
-    (read == ERROR_SUCCESS).then(|| String::from_utf16_lossy(&buf[..len]))
+    shell::registry_text(HKEY_CURRENT_USER, RUN, VALUE)
 }
 
 pub fn autostart() -> bool {

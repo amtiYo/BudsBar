@@ -6,6 +6,7 @@
 use crate::models::{self, Channel, Model};
 use crate::sources::{apple, fast_pair, samsung, system};
 use crate::status::Status;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 use windows::Win32::Devices::Bluetooth::*;
@@ -37,6 +38,32 @@ impl Headset {
     }
 }
 
+/// Откуда пришёл заряд.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    Samsung,
+    FastPair,
+    Apple,
+    Windows,
+}
+
+/// Подключённое Bluetooth-устройство, каким его видит Windows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Device {
+    pub address: u64,
+    pub name: String,
+    pub class: u32,
+}
+
+impl Device {
+    pub fn audio(&self) -> bool {
+        self.class >> 8 & 0x1F == 4
+    }
+}
+
+/// Последний отказ при подключении к каналу наушников, нужен для отчёта о проблеме.
+pub static REFUSAL: AtomicI32 = AtomicI32::new(0);
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     /// Windows не видит подключённых наушников.
@@ -45,7 +72,7 @@ pub enum Event {
     Connecting(Headset),
     /// Подключены, но заряд никому не говорят.
     Silent(Headset),
-    Status(Headset, Status),
+    Status(Headset, Status, Source),
 }
 
 /// Говорит интерфейсу, что в канале есть новое событие.
@@ -114,7 +141,7 @@ impl Session {
                 if let Some(socket) = open(address, service) {
                     self.failures = 0;
                     let mut reader = samsung::Reader::new(&self.headset.name, legacy);
-                    self.listen(&socket, outbox, &mut |bytes| reader.push(bytes));
+                    self.listen(&socket, outbox, Source::Samsung, &mut |bytes| reader.push(bytes));
                     // Даём Windows секунду, чтобы заметить отключение.
                     return (true, Duration::from_secs(1));
                 }
@@ -128,7 +155,7 @@ impl Session {
                 if self.failures < 2 {
                     if let Some(socket) = open(address, fast_pair::SERVICE) {
                         let mut reader = fast_pair::Reader::default();
-                        if self.listen(&socket, outbox, &mut |bytes| reader.push(bytes)) {
+                        if self.listen(&socket, outbox, Source::FastPair, &mut |bytes| reader.push(bytes)) {
                             return (true, Duration::from_secs(1));
                         }
                     }
@@ -137,15 +164,15 @@ impl Session {
                 (self.fall_back(outbox, true), if self.heard { POLL } else { Duration::from_secs(5) })
             }
             Channel::Apple => match apple::listen(self.headset.apple, self.headset.model.form) {
-                Some(status) => (self.report(outbox, status), RESCAN),
+                Some(status) => (self.report(outbox, status, Source::Apple), RESCAN),
                 None => (self.fall_back(outbox, true), RESCAN),
             },
         }
     }
 
-    fn report(&mut self, outbox: &Outbox, status: Status) -> bool {
+    fn report(&mut self, outbox: &Outbox, status: Status, source: Source) -> bool {
         self.heard = true;
-        outbox.send(Event::Status(self.headset.clone(), status))
+        outbox.send(Event::Status(self.headset.clone(), status, source))
     }
 
     /// Источник модели молчит: берём одно число у Windows, а если нет и его, говорим как есть.
@@ -155,7 +182,7 @@ impl Session {
             return true;
         }
         match system::look(self.headset.address).battery.filter(|_| allowed) {
-            Some(percent) => self.report(outbox, Status::whole(percent)),
+            Some(percent) => self.report(outbox, Status::whole(percent), Source::Windows),
             None if self.since.elapsed() < PATIENCE => outbox.send(Event::Connecting(self.headset.clone())),
             None => outbox.send(Event::Silent(self.headset.clone())),
         }
@@ -163,7 +190,7 @@ impl Session {
 
     /// Читает канал, пока он открыт. Возвращает, пришло ли по нему хоть одно состояние.
     fn listen(
-        &mut self, socket: &Socket, outbox: &Outbox, parse: &mut dyn FnMut(&[u8]) -> Option<Status>,
+        &mut self, socket: &Socket, outbox: &Outbox, source: Source, parse: &mut dyn FnMut(&[u8]) -> Option<Status>,
     ) -> bool {
         let mut heard = false;
         let mut buf = [0u8; 2048];
@@ -177,7 +204,7 @@ impl Session {
                             heard = true;
                             socket.patience(SILENCE_MS);
                         }
-                        if !self.report(outbox, status) {
+                        if !self.report(outbox, status, source) {
                             return heard;
                         }
                     }
@@ -215,12 +242,14 @@ fn open(address: u64, service: GUID) -> Option<Socket> {
         // Порт 0: номер канала Windows сама узнаёт по идентификатору сервиса.
         let target = SOCKADDR_BTH { addressFamily: AF_BTH, btAddr: address, serviceClassId: service, port: 0 };
         let size = size_of::<SOCKADDR_BTH>() as i32;
-        (connect(socket.0, &raw const target as *const SOCKADDR, size) == 0).then_some(socket)
+        let connected = connect(socket.0, &raw const target as *const SOCKADDR, size) == 0;
+        REFUSAL.store(if connected { 0 } else { WSAGetLastError().0 }, Ordering::Relaxed);
+        connected.then_some(socket)
     }
 }
 
-/// Подключённые наушники. Если их несколько, остаёмся с прежними.
-fn connected(current: Option<u64>) -> Option<Headset> {
+/// Всё, что сейчас подключено по Bluetooth. Радио при этом не трогаем: Windows отвечает по памяти.
+pub fn devices() -> Vec<Device> {
     let search = BLUETOOTH_DEVICE_SEARCH_PARAMS {
         dwSize: size_of::<BLUETOOTH_DEVICE_SEARCH_PARAMS>() as u32,
         fReturnConnected: true.into(),
@@ -228,17 +257,17 @@ fn connected(current: Option<u64>) -> Option<Headset> {
     };
     let mut info =
         BLUETOOTH_DEVICE_INFO { dwSize: size_of::<BLUETOOTH_DEVICE_INFO>() as u32, ..Default::default() };
-    let mut found: Option<Headset> = None;
+    let mut found = Vec::new();
     unsafe {
-        let find = BluetoothFindFirstDevice(&search, &mut info).ok()?;
+        let Ok(find) = BluetoothFindFirstDevice(&search, &mut info) else { return found };
         loop {
-            let len = info.szName.iter().position(|&c| c == 0).unwrap_or(info.szName.len());
-            let name = String::from_utf16_lossy(&info.szName[..len]);
-            let address = info.Address.Anonymous.ullLong;
-            if info.fConnected.as_bool() && (found.is_none() || Some(address) == current) {
-                if let Some(headset) = identify(address, name, info.ulClassofDevice) {
-                    found = Some(headset);
-                }
+            if info.fConnected.as_bool() {
+                let len = info.szName.iter().position(|&c| c == 0).unwrap_or(info.szName.len());
+                found.push(Device {
+                    address: info.Address.Anonymous.ullLong,
+                    name: String::from_utf16_lossy(&info.szName[..len]),
+                    class: info.ulClassofDevice,
+                });
             }
             if BluetoothFindNextDevice(find, &mut info).is_err() {
                 break;
@@ -249,10 +278,20 @@ fn connected(current: Option<u64>) -> Option<Headset> {
     found
 }
 
-fn identify(address: u64, name: String, class: u32) -> Option<Headset> {
+/// Подключённые наушники. Если их несколько, остаёмся с прежними.
+fn connected(current: Option<u64>) -> Option<Headset> {
+    let mut found = None;
+    for device in devices() {
+        if found.is_none() || Some(device.address) == current {
+            found = identify(device).or(found);
+        }
+    }
+    found
+}
+
+fn identify(device: Device) -> Option<Headset> {
     // Клавиатуры и геймпады отсеиваем сразу, чтобы не искать их в списке устройств.
-    let audio = class >> 8 & 0x1F == 4;
-    let apple = if audio { system::look(address).apple } else { None };
-    let model = models::recognize(&name, class, apple)?;
-    Some(Headset { address, name, model, apple })
+    let apple = if device.audio() { system::look(device.address).apple } else { None };
+    let model = models::recognize(&device.name, device.class, apple)?;
+    Some(Headset { address: device.address, name: device.name, model, apple })
 }

@@ -1,6 +1,7 @@
 //! Цвета. Значения взяты из палитры WinUI, чтобы виджет не отличался от соседей на панели.
 
 use crate::gfx::Color;
+use crate::shell;
 use crate::view::Level;
 use windows::Win32::Foundation::ERROR_SUCCESS;
 use windows::Win32::Graphics::Gdi::*;
@@ -173,13 +174,7 @@ fn contrast_theme() -> Option<Theme> {
 }
 
 fn read_dword(key: PCWSTR, value: PCWSTR) -> Option<u32> {
-    let (mut data, mut size) = (0u32, 4u32);
-    let read = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER, key, value, RRF_RT_REG_DWORD, None, Some(&raw mut data as _), Some(&mut size),
-        )
-    };
-    (read == ERROR_SUCCESS).then_some(data)
+    shell::registry_number(HKEY_CURRENT_USER, key, value)
 }
 
 fn accent_palette() -> Option<[u8; 32]> {

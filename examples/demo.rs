@@ -7,7 +7,7 @@
 //! case, away или silent. Последнее число: раз в столько секунд заряд падает на процент.
 
 use budsbar::app;
-use budsbar::link::{Event, Headset};
+use budsbar::link::{Event, Headset, Source};
 use budsbar::models::recognize;
 use budsbar::settings::Store;
 use budsbar::status::{Placement, Status, Unit};
@@ -44,7 +44,7 @@ fn main() -> windows::core::Result<()> {
                 let event = match state.as_str() {
                     "away" => Event::Absent,
                     "silent" => Event::Silent(headset.clone()),
-                    _ => Event::Status(headset.clone(), status),
+                    _ => Event::Status(headset.clone(), status, Source::Windows),
                 };
                 if events.send(event).is_err() {
                     return;

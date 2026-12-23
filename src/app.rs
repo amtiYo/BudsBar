@@ -4,9 +4,10 @@
 use crate::anim::{self, Tween};
 use crate::forecast::{Countdown, Forecast};
 use crate::gfx::{Canvas, Color, Gfx};
-use crate::link::{Event, Headset, Notify};
+use crate::link::{self, Event, Headset, Notify, Source};
 use crate::models::{CaseShape, Form};
 use crate::neighbors::{self, Button, Neighbors};
+use crate::report;
 use crate::settings::{self, MATCH_RANGE, SecondLine, Seen, Store};
 use crate::shell::{self, RadioEvent, RadioWatch, Taskbar};
 use crate::status::Status;
@@ -37,12 +38,15 @@ const WM_NEIGHBORS: u32 = WM_APP + 4;
 const TIMER_FORECAST: usize = 1;
 const TIMER_AUTOCLOSE: usize = 2;
 const TIMER_NEIGHBORS: usize = 3;
+const TIMER_COPIED: usize = 4;
 /// Когда минут на экране нет, спешить некуда: система может сдвинуть таймер к другим пробуждениям.
 const RELAXED_MS: u32 = 45_000;
 const RELAXED_SLACK_MS: u32 = 15_000;
 /// Кнопка на панели появляется с анимацией, меряем, когда она закончится.
 const NEIGHBORS_MS: u32 = 500;
 const AUTOCLOSE_MS: u32 = 7_000;
+/// Столько на кнопке отчёта держится «Скопировано».
+const COPIED_MS: u32 = 2_000;
 
 const OPEN_MS: f32 = 260.0;
 const CLOSE_MS: f32 = 140.0;
@@ -72,6 +76,8 @@ struct App {
     headset: Option<Headset>,
     waiting: Waiting,
     status: Option<Status>,
+    /// Откуда пришёл этот заряд.
+    source: Option<Source>,
     view: View,
     alarm: Alarm,
     autostart: bool,
@@ -95,6 +101,7 @@ struct App {
     open: Tween,
     page: Tween,
     toggles: [Tween; 3],
+    copied: bool,
     pointer: Pointer,
     captured: Option<Action>,
     hits: Vec<Hit>,
@@ -180,6 +187,7 @@ pub fn run(
             headset: None,
             waiting: Waiting::Away,
             status: None,
+            source: None,
             view,
             alarm: Alarm::default(),
             autostart,
@@ -198,6 +206,7 @@ pub fn run(
             flyout_canvas: None,
             open: Tween::at(0.0),
             page: Tween::at(0.0),
+            copied: false,
             pointer: Pointer::default(),
             captured: None,
             hits: Vec::new(),
@@ -259,8 +268,9 @@ impl App {
                     self.switch(headset);
                     self.wait(Waiting::Silent);
                 }
-                Event::Status(headset, status) => {
+                Event::Status(headset, status, source) => {
                     self.switch(headset);
+                    self.source = Some(source);
                     self.on_status(status);
                 }
             }
@@ -559,7 +569,7 @@ impl App {
             }
             if page > 0.0 {
                 (c.opacity, c.shift) = (page, 28.0 * (1.0 - page));
-                options = ui::settings_page(c, &self.store.settings, on, &theme, self.pointer);
+                options = ui::settings_page(c, &self.store.settings, on, self.copied, &theme, self.pointer);
             }
         });
         self.hits = if self.page.target() < 0.5 { main } else { options };
@@ -601,6 +611,11 @@ impl App {
             Action::OpenSettings => return self.turn_page(1.0),
             Action::Back => return self.turn_page(0.0),
             Action::PlaySignal => return sound::play(),
+            Action::CopyReport => {
+                self.copied = shell::copy(self.hub, &self.report());
+                unsafe { SetTimer(Some(self.hub), TIMER_COPIED, COPIED_MS, None) };
+                return self.paint_flyout();
+            }
             Action::Quit => {
                 unsafe { PostQuitMessage(0) };
                 return;
@@ -623,6 +638,31 @@ impl App {
         self.refresh();
         self.layout_widget();
         self.paint_flyout();
+    }
+
+    fn report(&self) -> String {
+        // Телефоны и мышки к делу не относятся. Класс 0 бывает у наушников, которые его не сообщили.
+        let devices = link::devices().into_iter().filter(|d| d.audio() || d.class == 0).collect();
+        let hidden = self.view.level == Level::Away && self.store.settings.hide_when_away;
+        report::write(&report::Facts {
+            windows: shell::Windows::current(),
+            adapter: self.radio.is_some(),
+            headset: self.headset.as_ref().filter(|_| self.waiting != Waiting::Away || self.status.is_some()),
+            status: self.status.zip(self.source),
+            shown: (&self.view.title, &self.view.detail),
+            devices,
+            refusal: link::REFUSAL.load(Ordering::Relaxed),
+            bar: self.taskbar.map(|b| (b.edge, b.thickness(), b.scale)),
+            widget: match (self.widget, self.fit) {
+                (None, _) => "не создан",
+                _ if hidden => "скрыт в настройках",
+                (_, Fit::Full) => "полный",
+                (_, Fit::Percent) => "только проценты",
+                (_, Fit::Icon) => "только иконка",
+            }
+            .into(),
+            crash: report::last_crash(),
+        })
     }
 
     fn turn_page(&mut self, page: f32) {
@@ -729,6 +769,11 @@ unsafe extern "system" fn hub_proc(window: HWND, msg: u32, wparam: WPARAM, lpara
         WM_TIMER if wparam.0 == TIMER_NEIGHBORS => app.ask_neighbors(),
         // Не закрываем окно под мышкой: его читают.
         WM_TIMER if wparam.0 == TIMER_AUTOCLOSE && app.pointer.hover.is_none() => app.close_flyout(),
+        WM_TIMER if wparam.0 == TIMER_COPIED => {
+            let _ = unsafe { KillTimer(Some(window), TIMER_COPIED) };
+            app.copied = false;
+            app.paint_flyout();
+        }
         WM_SETTINGCHANGE | WM_DWMCOLORIZATIONCOLORCHANGED => app.theme_changed(),
         WM_DEVICECHANGE => match shell::radio_event(wparam, lparam) {
             Some(RadioEvent::Link) => drop(app.wake.send(())),
