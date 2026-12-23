@@ -1,52 +1,16 @@
 //! Как всё выглядит. Рисует на холсте и возвращает кликабельные области, окон не знает.
 
 use crate::gfx::{Align, Canvas, Color, Font, Gfx, Rect};
+use crate::icons::{self, Fill};
+use crate::models::Form;
 use crate::settings::{SecondLine, Settings};
 use crate::theme::Theme;
 use crate::view::{Kind, Level, Part, View};
 
-// ---------------------------------------------------------------- наушники и кейс
-
-/// Вкладыш 8.5 на 18. Ножек у Buds2 Pro нет, но без них силуэт такого размера не узнать.
-const BUD: (f32, f32) = (8.5, 18.0);
-const BUD_GAP: f32 = 3.0;
-const PAIR_WIDTH: f32 = 2.0 * BUD.0 + BUD_GAP;
-
-/// Заливка поднимается снизу вверх по заряду. `level` от 0 до 1.
-fn bud(c: &mut Canvas, (x, y): (f32, f32), k: f32, right: bool, level: f32, color: Color, empty: Color) {
-    let (w, h) = (BUD.0 * k, BUD.1 * k);
-    // Правый зеркалит левый: ножки снаружи.
-    let stem = if right { x + w - 3.8 * k } else { x };
-    let shape = [Rect::new(x, y, w, 9.5 * k), Rect::new(stem, y + 3.5 * k, 3.8 * k, h - 3.5 * k)];
-    c.fill_union(&shape, empty);
-    if level > 0.0 {
-        // Меньше двух пикселей в скруглении ножки не видно.
-        let filled = (h * level).max(2.5 * k);
-        c.clipped(Rect::new(x, y + h - filled, w, filled), |c| c.fill_union(&shape, color));
-    }
-}
-
-fn pair(c: &mut Canvas, v: &View, t: &Theme, color: Color, x: f32, y: f32, k: f32) {
-    for (i, (level, active)) in v.buds.into_iter().enumerate() {
-        let left = x + i as f32 * (BUD.0 + BUD_GAP) * k;
-        bud(c, (left, y), k, i == 1, level, if active { color } else { t.faint }, t.faint);
-    }
-}
-
-/// Кейс: крышка и дно с щелью между ними, заряд заливает их снизу вверх.
-fn case(c: &mut Canvas, r: Rect, level: f32, color: Color, empty: Color) {
-    let seam = c.snap(r.y + r.h * 0.40);
-    let slit = 1.5;
-    let fill = r.y + r.h * (1.0 - level);
-    // Уровень рядом с щелью рисовал бы вторую черту, поэтому прижимаем его к ней.
-    let fill = if (fill - seam).abs() < 4.0 { seam } else { fill };
-    for (top, bottom) in [(r.y, seam), (seam + slit, r.y + r.h)] {
-        c.clipped(Rect::new(r.x, top, r.w, bottom - top), |c| c.fill(r, 12.0, empty));
-        let top = top.max(fill);
-        if level > 0.0 && bottom > top {
-            c.clipped(Rect::new(r.x, top, r.w, bottom - top), |c| c.fill(r, 12.0, color));
-        }
-    }
+/// Рисунок наушников целиком: пара или полноразмерные.
+fn headset(c: &mut Canvas, v: &View, t: &Theme, color: Color, at: (f32, f32), k: f32) {
+    let fills = v.buds.map(|(level, active)| Fill { level, color: if active { color } else { t.faint }, empty: t.faint });
+    icons::whole(c, v.form, at, k, fills);
 }
 
 // ---------------------------------------------------------------- виджет на панели
@@ -55,6 +19,16 @@ const PERCENT: Font = Font::text(14.0).bold();
 const SECOND: Font = Font::small(11.0);
 const PAD: f32 = 9.0;
 const GAP: f32 = 8.0;
+/// Капельки шире остальных, поэтому на панели они чуть меньше.
+fn icon_scale(form: Form) -> f32 {
+    if form == Form::Bean { 0.9 } else { 1.0 }
+}
+
+fn icon_size(form: Form) -> (f32, f32) {
+    let k = icon_scale(form);
+    ((icons::whole_width(form) * k).ceil(), icons::HEIGHT * k)
+}
+
 /// Ниже этого две строки не помещаются: в Windows 11 панель можно сделать тонкой.
 const TWO_LINES: f32 = 42.0;
 
@@ -87,9 +61,9 @@ pub fn widget_length(gfx: &Gfx, v: &View, bar: Bar, fit: Fit) -> f32 {
     let (percent, second) = lines(gfx, v, bar, fit);
     if bar.vertical {
         let text = percent.map_or(0.0, |_| 4.0 + 17.0) + second.map_or(0.0, |_| 14.0);
-        return 2.0 * PAD + BUD.1 + text;
+        return 2.0 * PAD + icons::HEIGHT + text;
     }
-    let icon = 2.0 * PAD + PAIR_WIDTH;
+    let icon = 2.0 * PAD + icon_size(v.form).0;
     let Some(percent) = percent else { return icon };
     // Запас под две широкие цифры, чтобы виджет не дёргался на каждом проценте.
     let first = gfx.width(&percent, PERCENT).max(gfx.width("88%", PERCENT));
@@ -128,10 +102,11 @@ pub fn widget(c: &mut Canvas, v: &View, t: &Theme, bar: Bar, fit: Fit, press: Pr
     let calm = matches!(v.level, Level::Good | Level::Charging);
     let quiet = if calm { t.muted } else { t.level(v.level, t.text) };
 
+    let (icon, k) = (icon_size(v.form), icon_scale(v.form));
     if bar.vertical {
         let mid = w / 2.0;
-        pair(c, v, t, fill, c.snap(mid - PAIR_WIDTH / 2.0), PAD, 1.0);
-        let mut y = PAD + BUD.1 + 4.0 + 8.5;
+        headset(c, v, t, fill, (c.snap(mid - icon.0 / 2.0), c.snap(PAD + (icons::HEIGHT - icon.1) / 2.0)), k);
+        let mut y = PAD + icons::HEIGHT + 4.0 + 8.5;
         if let Some(percent) = percent {
             c.text(&percent, PERCENT, mid, y, Align::Center, t.text);
             y += 15.0;
@@ -142,8 +117,8 @@ pub fn widget(c: &mut Canvas, v: &View, t: &Theme, bar: Bar, fit: Fit, press: Pr
         return;
     }
 
-    pair(c, v, t, fill, PAD, c.snap((h - BUD.1) / 2.0), 1.0);
-    let x = PAD + PAIR_WIDTH + GAP;
+    headset(c, v, t, fill, (PAD, c.snap((h - icon.1) / 2.0)), k);
+    let x = PAD + icon.0 + GAP;
     let mid = h / 2.0;
     match (percent, second) {
         (Some(percent), Some(second)) if h >= TWO_LINES => {
@@ -292,7 +267,7 @@ pub fn main_page(c: &mut Canvas, v: &View, t: &Theme, name: &str, pointer: Point
     p.icon_button(glyph::SETTINGS, (RIGHT - 9.0, FOOTER_MID), Action::OpenSettings);
 
     let Some((charge, marks)) = &v.gauge else {
-        pair(p.c, v, t, t.muted, MID - PAIR_WIDTH * 1.25, 66.0, 2.5);
+        headset(p.c, v, t, t.muted, (MID - icons::whole_width(v.form) * 1.25, 66.0), 2.5);
         p.c.text(&v.title, Font::display(20.0), MID, 148.0, Align::Center, t.text);
         p.c.text(&v.detail, BODY, MID, 176.0, Align::Center, t.muted);
         return p.hits;
@@ -307,34 +282,37 @@ pub fn main_page(c: &mut Canvas, v: &View, t: &Theme, name: &str, pointer: Point
 
     let column = (RIGHT - MARGIN) / v.parts.len().max(1) as f32;
     for (i, part) in v.parts.iter().enumerate() {
-        item(p.c, t, part, t.level_fill(v.level, t.text), MARGIN + column * (i as f32 + 0.5));
+        item(p.c, t, v.form, part, t.level_fill(v.level, t.text), MARGIN + column * (i as f32 + 0.5));
     }
     p.hits
 }
 
-fn item(c: &mut Canvas, t: &Theme, part: &Part, buds_color: Color, x: f32) {
-    let level = part.percent.map_or(0.0, |p| p as f32 / 100.0);
+fn item(c: &mut Canvas, t: &Theme, form: Form, part: &Part, headset_color: Color, x: f32) {
     let color = match part.kind {
         _ if part.charging => t.good_fill,
         // Кейс здесь справочно, главное наушники.
-        Kind::Case => t.muted,
-        _ => buds_color,
+        Kind::Case(_) => t.muted,
+        _ => headset_color,
     };
+    let fill = Fill { level: part.percent.map_or(0.0, |p| p as f32 / 100.0), color, empty: t.faint };
     const TOP: f32 = 135.0;
     const K: f32 = 2.4;
     match part.kind {
-        Kind::Case => case(c, Rect::new(x - 24.0, TOP + 5.0, 48.0, 36.0), level, color, t.faint),
-        kind => bud(c, (x - BUD.0 * K / 2.0, TOP), K, kind == Kind::Right, level, color, t.faint),
+        Kind::Case(shape) => icons::case(c, shape, x, TOP, K, fill),
+        Kind::Whole => icons::whole(c, form, (x - icons::whole_width(form) * K / 2.0, TOP), K, [fill; 2]),
+        side => icons::bud(c, form, side == Kind::Right, (x - icons::width(form) * K / 2.0, TOP), K, fill),
     }
     let percent = part.percent.map_or("–".into(), |p| format!("{p}%"));
     c.text(&percent, Font::text(15.0).bold(), x, TOP + 63.0, Align::Center, t.text);
     c.text(part.caption, CAPTION, x, TOP + 83.0, Align::Center, t.muted);
 }
 
-/// Шкала, разрезанная на катки: сколько целых кусков залито, на столько каток и хватит.
-/// Хвост, которого на целую катку мало, бледнее. Если кроме хвоста ничего нет, он яркий.
+/// Шкала, разрезанная на игры: сколько целых кусков залито, на столько игр и хватит.
+/// Хвост, которого на целую игру мало, бледнее. Если кроме хвоста ничего нет, он яркий.
 fn gauge(c: &mut Canvas, t: &Theme, r: Rect, charge: f32, marks: &[f32], color: Color) {
     const CUT: f32 = 3.0;
+    // Полноразмерным хватает и на сорок игр: такие мелкие куски уже не сосчитать.
+    let marks = if marks.len() > 12 { &[] } else { marks };
     let nothing_whole = marks.first().is_none_or(|m| charge < *m);
     let mut from = 0.0f32;
     for (i, to) in marks.iter().copied().chain([1.0]).enumerate() {
@@ -375,20 +353,20 @@ pub fn settings_page(c: &mut Canvas, s: &Settings, on: Toggles, t: &Theme, point
     p.segments(
         y,
         &[
-            option("Катки", SecondLine::Matches),
+            option("Игры", SecondLine::Matches),
             option("Время", SecondLine::Time),
             option("Нет", SecondLine::Nothing),
         ],
     );
 
     let y = row(1);
-    p.label("Длина катки", y);
+    p.label("Длина игры", y);
     p.icon_button(glyph::MINUS, (RIGHT - 114.0, y), Action::Shorter);
     p.c.text(&format!("{} мин", s.match_minutes), BODY, RIGHT - 65.0, y, Align::Center, t.text);
     p.icon_button(glyph::PLUS, (RIGHT - 16.0, y), Action::Longer);
 
     let y = row(2);
-    p.label("Звук за катку до нуля", y);
+    p.label("Звук при низком заряде", y);
     p.toggle(y, on.signal, Action::Signal);
     p.icon_button(glyph::VOLUME, (RIGHT - 64.0, y), Action::PlaySignal);
 
@@ -397,7 +375,7 @@ pub fn settings_page(c: &mut Canvas, s: &Settings, on: Toggles, t: &Theme, point
     p.toggle(y, on.autostart, Action::Autostart);
 
     let y = row(4);
-    p.label("Прятать без наушников", y);
+    p.label("Скрывать без наушников", y);
     p.toggle(y, on.hide, Action::HideWhenAway);
 
     p.footer();

@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 
+use budsbar::settings::Store;
 use budsbar::{app, link};
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, LPARAM, WPARAM};
 use windows::Win32::System::Threading::CreateMutexW;
@@ -17,6 +18,6 @@ fn main() -> Result<()> {
             let hub = FindWindowW(app::HUB_CLASS, None)?;
             return PostMessageW(Some(hub), app::WM_OPEN, WPARAM(0), LPARAM(0));
         }
-        app::run(link::run)
+        app::run(link::run, Store::open())
     }
 }

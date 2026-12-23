@@ -4,14 +4,15 @@
 use crate::anim::{self, Tween};
 use crate::forecast::{Countdown, Forecast};
 use crate::gfx::{Canvas, Color, Gfx};
-use crate::link::{Event, Notify};
+use crate::link::{Event, Headset, Notify};
+use crate::models::{CaseShape, Form};
 use crate::neighbors::{self, Button, Neighbors};
-use crate::protocol::{Bud, Status};
 use crate::settings::{self, MATCH_RANGE, SecondLine, Seen, Store};
 use crate::shell::{self, RadioEvent, RadioWatch, Taskbar};
+use crate::status::Status;
 use crate::theme::Theme;
 use crate::ui::{self, Action, Bar, Fit, Hit, Pointer, Press};
-use crate::view::{self, Alarm, Level, View};
+use crate::view::{self, Alarm, Level, Looks, View, Waiting};
 use crate::sound;
 use std::cell::RefCell;
 use std::sync::atomic::Ordering;
@@ -67,9 +68,10 @@ struct App {
     store: Store,
     forecast: Forecast,
     countdown: Countdown,
-    connected: bool,
+    /// Последние подключённые наушники.
+    headset: Option<Headset>,
+    waiting: Waiting,
     status: Option<Status>,
-    name: String,
     view: View,
     alarm: Alarm,
     autostart: bool,
@@ -99,7 +101,9 @@ struct App {
 }
 
 /// `source` работает в своём потоке и присылает состояние наушников.
-pub fn run(source: impl FnOnce(Sender<Event>, Receiver<()>, Notify) + Send + 'static) -> Result<()> {
+pub fn run(
+    source: impl FnOnce(Sender<Event>, Receiver<()>, Notify) + Send + 'static, store: Store,
+) -> Result<()> {
     unsafe {
         let instance: HINSTANCE = GetModuleHandleW(None)?.into();
         let cursor = LoadCursorW(None, IDC_ARROW)?;
@@ -134,7 +138,7 @@ pub fn run(source: impl FnOnce(Sender<Event>, Receiver<()>, Notify) + Send + 'st
         };
         std::thread::Builder::new()
             .name("bluetooth".into())
-            .stack_size(256 * 1024)
+            .stack_size(512 * 1024)
             .spawn(move || source(event_tx, wake_rx, Box::new(move || post(WM_LINK))))
             .expect("поток bluetooth");
         let neighbors = Neighbors::new(move || post(WM_NEIGHBORS));
@@ -144,14 +148,15 @@ pub fn run(source: impl FnOnce(Sender<Event>, Receiver<()>, Notify) + Send + 'st
         shell::watch_adapters(hub);
         anim::ENABLED.store(shell::animations_enabled(), Ordering::Relaxed);
 
-        let store = Store::load();
-        let forecast = store.forecast();
+        settings::repair_autostart();
+        let forecast = Forecast::default();
         let view = view::build(&view::Input {
-            connected: false,
+            looks: looks(None, &store),
+            waiting: Waiting::Away,
             status: None,
             estimate: None,
             case: None,
-            last_seen: store.last_seen,
+            last_seen: None,
             forecast: &forecast,
             settings: &store.settings,
             now: 0.0,
@@ -172,9 +177,9 @@ pub fn run(source: impl FnOnce(Sender<Event>, Receiver<()>, Notify) + Send + 'st
             store,
             forecast,
             countdown: Countdown::default(),
-            connected: false,
+            headset: None,
+            waiting: Waiting::Away,
             status: None,
-            name: "Galaxy Buds".into(),
             view,
             alarm: Alarm::default(),
             autostart,
@@ -245,14 +250,17 @@ impl App {
     fn receive(&mut self) {
         while let Ok(event) = self.events.try_recv() {
             match event {
-                Event::Absent => self.disconnected(false),
-                Event::Connecting { name } => {
-                    self.name = name;
-                    self.disconnected(true);
+                Event::Absent => self.wait(Waiting::Away),
+                Event::Connecting(headset) => {
+                    self.switch(headset);
+                    self.wait(Waiting::Connecting);
                 }
-                Event::Status { name, status } => {
-                    self.name = name;
-                    self.connected = true;
+                Event::Silent(headset) => {
+                    self.switch(headset);
+                    self.wait(Waiting::Silent);
+                }
+                Event::Status(headset, status) => {
+                    self.switch(headset);
                     self.on_status(status);
                 }
             }
@@ -260,23 +268,37 @@ impl App {
         self.refresh();
     }
 
-    fn disconnected(&mut self, connected: bool) {
-        self.connected = connected;
+    fn wait(&mut self, waiting: Waiting) {
+        self.waiting = waiting;
         self.status = None;
         self.forecast.pause();
     }
 
+    /// У других наушников своя батарея: прогноз и сигнал начинаются с их собственной памяти.
+    fn switch(&mut self, headset: Headset) {
+        if self.headset.as_ref().is_none_or(|h| h.address != headset.address) {
+            let memory = self.store.device(headset.address, &headset.model);
+            self.forecast = Forecast::new(headset.model.hours, memory.curves.clone());
+            self.countdown.reset();
+            self.alarm = Alarm::default();
+        }
+        self.headset = Some(headset);
+    }
+
     fn on_status(&mut self, status: Status) {
+        let Some(headset) = &self.headset else { return };
         let now = shell::now();
         let learned = self.forecast.observe(&status, now);
-        let before = (self.store.last_seen.map(|s| s.percent), self.store.case);
-        self.store.case = status.case.or(self.store.case);
-        if let Some(e) = self.forecast.estimate(&status, now) {
-            self.store.last_seen = Some(Seen { percent: e.percent, at: now });
-        }
+        let estimate = self.forecast.estimate(&status, now);
         self.status = Some(status);
-        if learned || before != (self.store.last_seen.map(|s| s.percent), self.store.case) {
-            self.store.curves = self.forecast.curves.clone();
+        let memory = self.store.device(headset.address, &headset.model);
+        let before = (memory.last_seen.map(|s| s.percent), memory.case);
+        memory.case = status.case.or(memory.case);
+        if let Some(e) = estimate {
+            memory.last_seen = Some(Seen { percent: e.percent, at: now });
+        }
+        if learned || before != (memory.last_seen.map(|s| s.percent), memory.case) {
+            memory.curves = self.forecast.curves.clone();
             self.store.save();
         }
     }
@@ -285,7 +307,7 @@ impl App {
     fn compute(&mut self) -> View {
         let now = shell::now();
         let mut estimate = self.status.as_ref().and_then(|s| self.forecast.estimate(s, now));
-        let worn = self.status.is_some_and(|s| s.buds().iter().any(Bud::worn));
+        let worn = self.status.is_some_and(|s| s.worn());
         match &mut estimate {
             Some(e) if worn => e.minutes = self.countdown.update(e.minutes, now),
             // Снятые почти не садятся, а в кейсе заряжаются: отсчитывать нечего.
@@ -307,12 +329,18 @@ impl App {
                 }
             }
         }
+        let memory = match &self.headset {
+            Some(headset) => Some(&*self.store.device(headset.address, &headset.model)),
+            None => self.store.latest(),
+        };
+        let (case, last_seen) = memory.map_or((None, None), |m| (m.case, m.last_seen));
         view::build(&view::Input {
-            connected: self.connected,
+            looks: looks(self.headset.as_ref(), &self.store),
+            waiting: self.waiting,
             status: self.status.as_ref(),
             estimate,
-            case: self.store.case,
-            last_seen: self.store.last_seen,
+            case,
+            last_seen,
             forecast: &self.forecast,
             settings: &self.store.settings,
             now,
@@ -521,12 +549,13 @@ impl App {
         let page = self.page.value();
         let [signal, autostart, hide] = self.toggles.map(|t| t.value());
         let on = ui::Toggles { signal, autostart, hide };
+        let name = self.headset.as_ref().map_or("", |h| h.name.as_str());
         let (mut main, mut options) = (Vec::new(), Vec::new());
         let theme = if self.backdrop { self.theme } else { self.theme.solid() };
         canvas.paint(theme.sheet, |c| {
             if page < 1.0 {
                 (c.opacity, c.shift) = (1.0 - page, -28.0 * page);
-                main = ui::main_page(c, &self.view, &theme, &self.name, self.pointer);
+                main = ui::main_page(c, &self.view, &theme, name, self.pointer);
             }
             if page > 0.0 {
                 (c.opacity, c.shift) = (page, 28.0 * (1.0 - page));
@@ -658,6 +687,14 @@ impl App {
         self.style_flyout();
         self.paint_widget();
         self.paint_flyout();
+    }
+}
+
+/// Какие наушники рисовать: подключённые, а без них последние знакомые.
+fn looks(headset: Option<&Headset>, store: &Store) -> Looks {
+    match headset {
+        Some(headset) => Looks { form: headset.model.form, case: headset.model.case },
+        None => Looks { form: store.latest().map_or(Form::OverEar, |m| m.form), case: CaseShape::Pocket },
     }
 }
 

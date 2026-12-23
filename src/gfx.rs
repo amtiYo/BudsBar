@@ -3,7 +3,9 @@
 //! Программный режим выбран специально. Окна маленькие и меняются раз в пару минут,
 //! а инициализация Direct3D держала бы в памяти драйвер NVIDIA.
 
+use std::cell::RefCell;
 use std::ffi::c_void;
+use std::rc::Rc;
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT, SIZE};
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
@@ -11,8 +13,8 @@ use windows::Win32::Graphics::DirectWrite::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow};
-use windows::core::{Interface, PCWSTR, Result, w};
-use windows_numerics::Vector2;
+use windows::core::{PCWSTR, Result, w};
+use windows_numerics::{Matrix3x2, Vector2};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Color(pub f32, pub f32, pub f32, pub f32);
@@ -96,10 +98,51 @@ pub enum Align {
     Right,
 }
 
+/// Скруглённый прямоугольник, капсула или овал, повёрнутый вокруг середины.
+#[derive(Clone, Copy)]
+pub struct Piece {
+    center: (f32, f32),
+    size: (f32, f32),
+    radius: (f32, f32),
+    /// Градусы по часовой стрелке.
+    turn: f32,
+    cut: bool,
+}
+
+impl Piece {
+    pub const fn oval(x: f32, y: f32, w: f32, h: f32) -> Self {
+        Self { center: (x, y), size: (w, h), radius: (w, h), turn: 0.0, cut: false }
+    }
+
+    pub const fn block(x: f32, y: f32, w: f32, h: f32, radius: f32) -> Self {
+        Self { center: (x, y), size: (w, h), radius: (radius, radius), turn: 0.0, cut: false }
+    }
+
+    pub const fn turn(self, turn: f32) -> Self {
+        Self { turn, ..self }
+    }
+
+    pub const fn cut(self) -> Self {
+        Self { cut: true, ..self }
+    }
+}
+
+#[derive(Clone)]
+pub struct Shape(ID2D1PathGeometry);
+
+impl Shape {
+    /// Левый верхний угол, ширина и высота.
+    pub fn bounds(&self) -> (f32, f32, f32, f32) {
+        let r = unsafe { self.0.GetBounds(None) }.unwrap_or_default();
+        (r.left, r.top, r.right - r.left, r.bottom - r.top)
+    }
+}
+
 #[derive(Clone)]
 pub struct Gfx {
     d2d: ID2D1Factory,
     dwrite: IDWriteFactory,
+    shapes: Rc<RefCell<Vec<(*const Piece, Shape)>>>,
 }
 
 impl Gfx {
@@ -108,6 +151,7 @@ impl Gfx {
             Ok(Self {
                 d2d: D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?,
                 dwrite: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?,
+                shapes: Rc::default(),
             })
         }
     }
@@ -126,6 +170,41 @@ impl Gfx {
             )?;
             format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
             self.dwrite.CreateTextLayout(&text, &format, 4096.0, 4096.0)
+        }
+    }
+
+    /// Готовая фигура. Собирается один раз: во время анимации она нужна каждый кадр.
+    pub fn shape(&self, pieces: &'static [Piece]) -> Result<Shape> {
+        let key = pieces.as_ptr();
+        if let Some((_, shape)) = self.shapes.borrow().iter().find(|(k, _)| *k == key) {
+            return Ok(shape.clone());
+        }
+        let shape = self.assemble(pieces)?;
+        self.shapes.borrow_mut().push((key, shape.clone()));
+        Ok(shape)
+    }
+
+    /// Складывает куски по порядку: добавляет их или вырезает из того, что уже есть.
+    fn assemble(&self, pieces: &[Piece]) -> Result<Shape> {
+        unsafe {
+            let mut whole = self.d2d.CreatePathGeometry()?;
+            let sink = whole.Open()?;
+            sink.Close()?;
+            for p in pieces {
+                let (w, h) = (p.size.0 / 2.0, p.size.1 / 2.0);
+                let (rx, ry) = (p.radius.0.min(w), p.radius.1.min(h));
+                let rect = D2D_RECT_F { left: -w, top: -h, right: w, bottom: h };
+                let flat = self.d2d.CreateRoundedRectangleGeometry(&D2D1_ROUNDED_RECT { rect, radiusX: rx, radiusY: ry })?;
+                let (sin, cos) = p.turn.to_radians().sin_cos();
+                let place = Matrix3x2 { m11: cos, m12: sin, m21: -sin, m22: cos, m31: p.center.0, m32: p.center.1 };
+                let mode = if p.cut { D2D1_COMBINE_MODE_EXCLUDE } else { D2D1_COMBINE_MODE_UNION };
+                let next = self.d2d.CreatePathGeometry()?;
+                let sink = next.Open()?;
+                whole.CombineWithGeometry(&flat, mode, Some(&place), 0.005, &sink)?;
+                sink.Close()?;
+                whole = next;
+            }
+            Ok(Shape(whole))
         }
     }
 
@@ -240,19 +319,18 @@ impl Canvas {
         unsafe { self.target.FillRoundedRectangle(&shape, self.brush(color)) };
     }
 
-    /// Слитная фигура из овалов и капсул: полупрозрачный цвет на пересечениях не удваивается.
-    pub fn fill_union(&self, parts: &[Rect], color: Color) {
-        let build = || unsafe {
-            let mut shapes = Vec::with_capacity(parts.len());
-            for part in parts {
-                let radius = part.w / 2.0;
-                let shape = D2D1_ROUNDED_RECT { rect: self.rect(*part), radiusX: radius, radiusY: radius };
-                shapes.push(Some(self.gfx.d2d.CreateRoundedRectangleGeometry(&shape)?.cast::<ID2D1Geometry>()?));
-            }
-            self.gfx.d2d.CreateGeometryGroup(D2D1_FILL_MODE_WINDING, &shapes)
+    /// Рисует фигуру, у которой левый верхний угол стоит в точке `x`, `y`, а единица равна `k`.
+    /// `mirror` отражает её внутри ширины `mirror`.
+    pub fn shape(&self, shape: &Shape, (x, y): (f32, f32), k: f32, mirror: Option<f32>, color: Color) {
+        let x = x + self.shift;
+        let place = match mirror {
+            None => Matrix3x2 { m11: k, m12: 0.0, m21: 0.0, m22: k, m31: x, m32: y },
+            Some(w) => Matrix3x2 { m11: -k, m12: 0.0, m21: 0.0, m22: k, m31: x + w * k, m32: y },
         };
-        if let Ok(group) = build() {
-            unsafe { self.target.FillGeometry(&group, self.brush(color), None) };
+        unsafe {
+            self.target.SetTransform(&place);
+            self.target.FillGeometry(&shape.0, self.brush(color), None);
+            self.target.SetTransform(&Matrix3x2::identity());
         }
     }
 

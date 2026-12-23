@@ -3,26 +3,36 @@
 
 use budsbar::forecast::Forecast;
 use budsbar::gfx::{Canvas, Color, Gfx};
-use budsbar::protocol::{Bud, Placement, Status};
+use budsbar::models::recognize;
 use budsbar::settings::{SecondLine, Seen, Settings};
+use budsbar::status::{Placement, Status, Unit};
 use budsbar::theme::Theme;
 use budsbar::ui::{Bar, Fit, Press};
+use budsbar::view::{Looks, Waiting};
 use budsbar::{ui, view};
 use std::path::Path;
 
 fn main() -> windows::core::Result<()> {
     let dir = std::env::args().nth(1).unwrap_or(".".into());
     let gfx = Gfx::new()?;
-    let worn = |percent| Bud { percent, placement: Placement::Worn, charging: false };
-    let in_case = |percent| Bud { percent, placement: Placement::InCase, charging: true };
+    let worn = |percent| Unit { percent, placement: Placement::Worn, charging: false };
+    let in_case = |percent| Unit { percent, placement: Placement::InCase, charging: true };
+    let pair = |left, right| Some(Status::pair(left, right, None));
+    const MINE: &str = "Galaxy Buds2 Pro";
     let states = [
-        ("good", Some((worn(97), worn(99)))),
-        ("two", Some((worn(52), worn(47)))),
-        ("last", Some((worn(27), worn(33)))),
-        ("low", Some((worn(9), worn(14)))),
-        ("one", Some((in_case(80), worn(64)))),
-        ("charging", Some((in_case(41), in_case(38)))),
-        ("away", None),
+        ("good", MINE, Waiting::Away, pair(worn(97), worn(99))),
+        ("two", MINE, Waiting::Away, pair(worn(52), worn(47))),
+        ("last", MINE, Waiting::Away, pair(worn(27), worn(33))),
+        ("low", MINE, Waiting::Away, pair(worn(9), worn(14))),
+        ("one", MINE, Waiting::Away, pair(in_case(80), worn(64))),
+        ("charging", MINE, Waiting::Away, pair(in_case(41), in_case(38))),
+        ("away", MINE, Waiting::Away, None),
+        ("stem", "AirPods Pro", Waiting::Away, pair(worn(60), worn(70))),
+        ("stem-whole", "Redmi Buds 5 Pro", Waiting::Away, Some(Status::whole(70))),
+        ("over", "WH-1000XM5", Waiting::Away, Some(Status::whole(80))),
+        ("over-low", "WH-1000XM5", Waiting::Away, Some(Status::whole(2))),
+        ("over-away", "WH-1000XM5", Waiting::Away, None),
+        ("over-silent", "WH-1000XM5", Waiting::Silent, None),
     ];
 
     for dark in [false, true] {
@@ -31,13 +41,14 @@ fn main() -> windows::core::Result<()> {
         let (panel, blur) = if dark { (0x1C1C1C, 0x2C2C2C) } else { (0xE6E6F0, 0xE0E0E0) };
         let sheet = Color::hex(blur, 1.0).mix(Color(theme.sheet.0, theme.sheet.1, theme.sheet.2, 1.0), theme.sheet.3);
         let suffix = if dark { "dark" } else { "light" };
-        for (name, buds) in &states {
+        for (name, model_name, waiting, status) in &states {
+            let model = recognize(model_name, 0, None).unwrap();
             for (kind, line) in [("", SecondLine::Matches), ("-time", SecondLine::Time)] {
                 let settings = Settings { second_line: line, ..Default::default() };
-                let status = buds.map(|(left, right)| Status { left, right, case: None });
-                let forecast = Forecast::default();
+                let forecast = Forecast::new(model.hours, Default::default());
                 let v = view::build(&view::Input {
-                    connected: status.is_some(),
+                    looks: Looks { form: model.form, case: model.case },
+                    waiting: *waiting,
                     status: status.as_ref(),
                     estimate: status.as_ref().and_then(|s| forecast.estimate(s, 900.0)),
                     case: Some(64),
@@ -63,7 +74,7 @@ fn main() -> windows::core::Result<()> {
                 if kind.is_empty() {
                     let mut c = flyout(&gfx)?;
                     c.paint(sheet, |c| {
-                        ui::main_page(c, &v, &theme, "Galaxy Buds2 Pro", ui::Pointer::default());
+                        ui::main_page(c, &v, &theme, model_name, ui::Pointer::default());
                     });
                     save(&c, &dir, &format!("flyout-{name}-{suffix}"));
                 }
@@ -80,16 +91,17 @@ fn main() -> windows::core::Result<()> {
     // Контрастная тема «Ночное небо» из Windows 11.
     let hex = |rgb| Color::hex(rgb, 1.0);
     let theme = Theme::contrast(hex(0x000000), hex(0xFFFFFF), hex(0xD6B4FD), hex(0x2B2B2B), hex(0x8080FF));
-    let bud = |percent| Bud { percent, placement: Placement::Worn, charging: false };
-    let status = Status { left: bud(80), right: bud(64), case: None };
+    let status = Status::pair(worn(80), worn(64), None);
+    let model = recognize(MINE, 0, None).unwrap();
     let forecast = Forecast::default();
     let settings = Settings::default();
     let v = view::build(&view::Input {
-        connected: true, status: Some(&status), estimate: forecast.estimate(&status, 0.0), case: Some(64),
+        looks: Looks { form: model.form, case: model.case }, waiting: Waiting::Away,
+        status: Some(&status), estimate: forecast.estimate(&status, 0.0), case: Some(64),
         last_seen: None, forecast: &forecast, settings: &settings, now: 0.0, clock: 980.0,
     });
     let mut c = flyout(&gfx)?;
-    c.paint(theme.sheet, |c| drop(ui::main_page(c, &v, &theme, "Galaxy Buds2 Pro", ui::Pointer::default())));
+    c.paint(theme.sheet, |c| drop(ui::main_page(c, &v, &theme, MINE, ui::Pointer::default())));
     save(&c, &dir, "flyout-main-contrast");
     let mut c = flyout(&gfx)?;
     let on = ui::Toggles { signal: 1.0, ..Default::default() };

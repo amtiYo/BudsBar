@@ -1,7 +1,9 @@
-//! Собирает assets/budsbar.ico из той же фигуры, что и виджет.
+//! Собирает assets/budsbar.ico из тех же фигур, что и виджет.
 //!   cargo run --example icon
 
 use budsbar::gfx::{Canvas, Color, Gfx, Rect};
+use budsbar::icons::{self, Fill};
+use budsbar::models::Form;
 
 fn main() -> windows::core::Result<()> {
     let gfx = Gfx::new()?;
@@ -32,16 +34,10 @@ fn draw(gfx: &Gfx, size: i32) -> windows::core::Result<Vec<u8>> {
     let k = size as f32 / 24.0;
     c.paint(Color(0.0, 0.0, 0.0, 0.0), |c| {
         c.fill(Rect::new(0.0, 0.0, 24.0 * k, 24.0 * k), 6.0 * k, Color::hex(0x1F2328, 1.0));
-        for (x, stem) in [(3.4, 3.4), (12.4, 17.2)] {
-            let bud = [
-                Rect::new(x * k, 4.4 * k, 8.2 * k, 8.8 * k),
-                Rect::new(stem * k, 7.6 * k, 3.4 * k, 12.0 * k),
-            ];
-            c.fill_union(&bud, Color::hex(0xFFFFFF, 0.30));
-            c.clipped(Rect::new(x * k, 10.2 * k, 9.0 * k, 14.0 * k), |c| {
-                c.fill_union(&bud, Color::hex(0xFFFFFF, 1.0));
-            });
-        }
+        let fill = Fill { level: 0.62, color: Color::hex(0xFFFFFF, 1.0), empty: Color::hex(0xFFFFFF, 0.38) };
+        let unit = 17.6 / icons::whole_width(Form::Bean);
+        let top = (24.0 - icons::HEIGHT * unit) / 2.0;
+        icons::whole(c, Form::Bean, (3.2 * k, top * k), unit * k, [fill; 2]);
     });
     let mut out = Vec::new();
     out.extend(40u32.to_le_bytes());

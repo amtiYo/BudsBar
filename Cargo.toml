@@ -2,7 +2,7 @@
 name = "budsbar"
 version = "0.1.0"
 edition = "2024"
-description = "Заряд Galaxy Buds на панели задач Windows 11"
+description = "Заряд наушников на панели задач Windows 11"
 publish = false
 
 [lib]
@@ -19,7 +19,13 @@ windows-numerics = "0.101"
 [dependencies.windows]
 version = "0.101"
 features = [
+    "Devices_Bluetooth_Advertisement",
+    "Foundation",
+    "Foundation_Collections",
+    "Storage_Streams",
     "Win32_Devices_Bluetooth",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_Properties",
     "Win32_Foundation",
     "Win32_Graphics_Direct2D",
     "Win32_Graphics_Direct2D_Common",

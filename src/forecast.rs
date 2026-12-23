@@ -2,23 +2,28 @@
 //!
 //! Изношенная батарея садится неравномерно, внизу шкалы быстрее, поэтому скорость
 //! считается отдельно для каждых 10% и для каждого наушника. Пока своих данных мало,
-//! оценка опирается на общую скорость, а та на стартовое предположение.
+//! оценка опирается на общую скорость, а та на паспортное время модели.
+//!
+//! Все «сроки доверия» заданы в процентах заряда, а не в часах: полноразмерные живут
+//! в десять раз дольше капелек и учатся во столько же раз медленнее.
 
-use crate::protocol::{Bud, Status};
+use crate::status::Status;
 
 const BANDS: usize = 10;
-/// Стартовая скорость, % в час: Buds2 Pro с шумодавом рассчитаны на 5 часов.
-const PRIOR_RATE: f32 = 20.0;
-/// Сколько часов наблюдений «стоит» стартовое предположение.
-const PRIOR_HOURS: f32 = 0.75;
-/// Сколько часов общей скорости подмешивается к каждому участку шкалы.
-const BAND_PRIOR_HOURS: f32 = 0.3;
+/// Время новых Buds2 Pro с шумодавом. Для остальных его задаёт таблица моделей.
+const DEFAULT_HOURS: f32 = 5.0;
+/// Сколько процентов разряда «стоит» паспортное время.
+const PRIOR_DROP: f32 = 15.0;
+/// Сколько процентов общей скорости подмешивается к каждому участку шкалы.
+const BAND_PRIOR_DROP: f32 = 6.0;
 /// Больше этого участок не помнит: старые данные вытесняются, износ учитывается сам.
-const BAND_MEMORY_HOURS: f32 = 2.0;
-/// Запас на погрешность сложения, минут: иначе ровно на границе теряется целая катка.
+const BAND_MEMORY_DROP: f32 = 40.0;
+/// После стольких процентов наблюдений прогнозу можно верить.
+const TRUST_DROP: f32 = 10.0;
+/// Запас на погрешность сложения, минут: иначе ровно на границе теряется целая игра.
 const ROUNDING: f32 = 0.05;
-/// Если процент держится дольше, это был сон компа или наушники без дела.
-const MAX_HOURS_PER_PERCENT: f32 = 0.5;
+/// Если заряд уходит в десять раз медленнее паспортного, это был сон компа или наушники без дела.
+const TOO_SLOW: f32 = 10.0;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct Band {
@@ -31,13 +36,22 @@ pub struct Curve {
     pub bands: [Band; BANDS],
 }
 
+/// Кривая вместе с паспортной скоростью, без которой её не прочитать.
+#[derive(Clone, Copy)]
+struct Reading<'a> {
+    curve: &'a Curve,
+    /// Паспортная скорость, % в час.
+    prior: f32,
+}
+
 impl Curve {
-    fn learn(&mut self, percent: u8, drop: f32, hours: f32) {
+    fn learn(&mut self, percent: u8, drop: f32, hours: f32, prior: f32) {
         let band = &mut self.bands[band_of(percent)];
         band.drop += drop;
         band.hours += hours;
-        if band.hours > BAND_MEMORY_HOURS {
-            let keep = BAND_MEMORY_HOURS / band.hours;
+        let memory = BAND_MEMORY_DROP / prior;
+        if band.hours > memory {
+            let keep = memory / band.hours;
             band.drop *= keep;
             band.hours *= keep;
         }
@@ -46,20 +60,23 @@ impl Curve {
     fn observed_hours(&self) -> f32 {
         self.bands.iter().map(|b| b.hours).sum()
     }
+}
 
+impl Reading<'_> {
     fn average_rate(&self) -> f32 {
-        let drop: f32 = self.bands.iter().map(|b| b.drop).sum();
-        (drop + PRIOR_RATE * PRIOR_HOURS) / (self.observed_hours() + PRIOR_HOURS)
+        let drop: f32 = self.curve.bands.iter().map(|b| b.drop).sum();
+        (drop + PRIOR_DROP) / (self.curve.observed_hours() + PRIOR_DROP / self.prior)
     }
 
     /// Скорость около заданного процента, % в час.
-    pub fn rate(&self, percent: u8) -> f32 {
-        let band = self.bands[band_of(percent)];
-        (band.drop + self.average_rate() * BAND_PRIOR_HOURS) / (band.hours + BAND_PRIOR_HOURS)
+    fn rate(&self, percent: u8) -> f32 {
+        let band = self.curve.bands[band_of(percent)];
+        let weight = BAND_PRIOR_DROP / self.prior;
+        (band.drop + self.average_rate() * weight) / (band.hours + weight)
     }
 
     /// Минут от этого процента до нуля.
-    pub fn minutes(&self, percent: u8) -> f32 {
+    fn minutes(&self, percent: u8) -> f32 {
         (1..=percent).map(|p| 60.0 / self.rate(p)).sum()
     }
 }
@@ -74,12 +91,24 @@ struct Anchor {
     since: f64,
     /// Первый увиденный процент уже частично истрачен, по нему скорость не считаем.
     exact: bool,
+    /// Сколько процентов источник перепрыгивает за раз.
+    step: u8,
 }
 
-#[derive(Clone, Default, Debug)]
+/// Кривые левого, правого и общей батареи.
+pub type Curves = [Curve; 3];
+
+#[derive(Clone, Debug)]
 pub struct Forecast {
-    pub curves: [Curve; 2],
-    anchors: [Option<Anchor>; 2],
+    pub curves: Curves,
+    prior: f32,
+    anchors: [Option<Anchor>; 3],
+}
+
+impl Default for Forecast {
+    fn default() -> Self {
+        Self::new(DEFAULT_HOURS, Curves::default())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -90,63 +119,74 @@ pub struct Estimate {
     pub rate: f32,
     /// Своих данных достаточно, чтобы верить прогнозу.
     pub trusted: bool,
-    /// Какой наушник сядет первым: 0 левый, 1 правый.
+    /// Какая батарея сядет первой, номер из `status`.
     pub side: usize,
 }
 
 impl Forecast {
+    /// `hours`: паспортное время модели.
+    pub fn new(hours: f32, curves: Curves) -> Self {
+        Self { curves, prior: 100.0 / hours, anchors: [None; 3] }
+    }
+
+    fn read(&self, side: usize) -> Reading<'_> {
+        Reading { curve: &self.curves[side], prior: self.prior }
+    }
+
     /// Учитывает новое состояние. `now` в секундах. Возвращает true, если модель изменилась.
     pub fn observe(&mut self, status: &Status, now: f64) -> bool {
         let mut learned = false;
-        for (side, bud) in status.buds().into_iter().enumerate() {
+        for (side, unit) in status.units() {
             let anchor = &mut self.anchors[side];
-            if !bud.worn() || !bud.present() {
+            if !unit.worn() || !unit.present() {
                 *anchor = None;
                 continue;
             }
-            let fresh = Anchor { percent: bud.percent, since: now, exact: false };
+            let fresh = Anchor { percent: unit.percent, since: now, exact: false, step: status.step };
             match *anchor {
                 None => *anchor = Some(fresh),
-                Some(old) if bud.percent == old.percent => {}
-                Some(old) if bud.percent > old.percent => *anchor = Some(fresh),
+                Some(old) if unit.percent == old.percent => {}
+                Some(old) if unit.percent > old.percent => *anchor = Some(fresh),
                 Some(old) => {
-                    let drop = (old.percent - bud.percent) as f32;
+                    let drop = (old.percent - unit.percent) as f32;
                     let hours = ((now - old.since) / 3600.0) as f32;
-                    let sane = hours > 0.0 && hours / drop <= MAX_HOURS_PER_PERCENT;
+                    let sane = hours > 0.0 && hours / drop <= TOO_SLOW / self.prior;
                     if old.exact && sane {
-                        self.curves[side].learn(old.percent, drop, hours);
+                        self.curves[side].learn(old.percent, drop, hours, self.prior);
                         learned = true;
                     }
-                    *anchor = Some(Anchor { exact: true, ..fresh });
+                    let step = if sane { fresh.step.max(drop as u8) } else { fresh.step };
+                    *anchor = Some(Anchor { exact: true, step, ..fresh });
                 }
             }
         }
         learned
     }
 
-    /// Связь пропала: отсчёт текущего процента больше не верен.
+    /// Наушники отключились: время без них в расход не идёт.
     pub fn pause(&mut self) {
-        self.anchors = [None; 2];
+        self.anchors = [None; 3];
     }
 
     pub fn estimate(&self, status: &Status, now: f64) -> Option<Estimate> {
-        let buds = status.buds();
-        let any_worn = buds.iter().any(Bud::worn);
-        buds.iter()
-            .enumerate()
-            .filter(|(_, b)| b.present() && (b.worn() || !any_worn))
-            .map(|(side, bud)| {
-                let curve = &self.curves[side];
-                let rate = curve.rate(bud.percent);
+        let any_worn = status.worn();
+        status
+            .units()
+            .filter(|(_, u)| u.present() && (u.worn() || !any_worn))
+            .map(|(side, unit)| {
+                let curve = self.read(side);
+                let rate = curve.rate(unit.percent);
                 // Текущий процент уже частично истрачен, но не больше чем целиком.
-                let spent = self.anchors[side]
-                    .map_or(0.0, |a| ((now - a.since) / 60.0) as f32)
-                    .clamp(0.0, 60.0 / rate);
+                // У источников, которые прыгают по 10%, внутри шага проходит куда больше времени.
+                let spent = self.anchors[side].map_or(0.0, |a| {
+                    let passed = ((now - a.since) / 60.0) as f32;
+                    passed.clamp(0.0, 60.0 / rate * a.step as f32)
+                });
                 Estimate {
-                    percent: bud.percent,
-                    minutes: (curve.minutes(bud.percent) - spent).max(0.0),
+                    percent: unit.percent,
+                    minutes: (curve.minutes(unit.percent) - spent).max(0.0),
                     rate,
-                    trusted: curve.observed_hours() >= 0.5,
+                    trusted: curve.curve.observed_hours() >= TRUST_DROP / self.prior,
                     side,
                 }
             })
@@ -157,9 +197,9 @@ impl Forecast {
         ((minutes + ROUNDING) / match_minutes) as u32
     }
 
-    /// Проценты, на которых заканчивается каждая следующая катка, считая от нуля.
+    /// Проценты, на которых заканчивается каждая следующая игра, считая от нуля.
     pub fn match_marks(&self, side: usize, match_minutes: f32) -> Vec<f32> {
-        let curve = &self.curves[side];
+        let curve = self.read(side);
         let (mut marks, mut spent) = (Vec::new(), 0.0);
         for percent in 1..=100u8 {
             let step = 60.0 / curve.rate(percent);
@@ -212,14 +252,14 @@ impl Countdown {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::Placement;
+    use crate::status::{Charge, LEFT, Placement, RIGHT, Unit, WHOLE};
 
-    fn worn(percent: u8) -> Bud {
-        Bud { percent, placement: Placement::Worn, charging: false }
+    fn worn(percent: u8) -> Unit {
+        Unit { percent, placement: Placement::Worn, charging: false }
     }
 
     fn both(left: u8, right: u8) -> Status {
-        Status { left: worn(left), right: worn(right), case: None }
+        Status::pair(worn(left), worn(right), None)
     }
 
     /// Разряжает оба наушника с заданной скоростью (% в час) и возвращает время.
@@ -261,16 +301,16 @@ mod tests {
         }
         let e = f.estimate(&both(30, 30), now).unwrap();
         assert!(e.minutes < 40.0, "последние 30% сгорают за полчаса: {e:?}");
-        assert!(f.curves[0].rate(80) < 26.0);
+        assert!(f.read(LEFT).rate(80) < 26.0);
     }
 
     #[test]
     fn weakest_worn_bud_decides() {
         let f = Forecast::default();
-        assert_eq!(f.estimate(&both(80, 35), 0.0).unwrap().side, 1);
+        assert_eq!(f.estimate(&both(80, 35), 0.0).unwrap().side, RIGHT);
         // Левый лежит в кейсе почти пустой, но играем в правом.
-        let mut one = both(5, 60);
-        one.left.placement = Placement::InCase;
+        let left = Unit { placement: Placement::InCase, ..worn(5) };
+        let one = Status { charge: Charge::Pair([left, worn(60)]), ..both(5, 60) };
         assert_eq!(f.estimate(&one, 0.0).unwrap().percent, 60);
     }
 
@@ -301,7 +341,7 @@ mod tests {
     fn marks_match_the_estimate() {
         let f = Forecast::default();
         let marks = f.match_marks(0, 40.0);
-        assert_eq!(marks.len(), 7); // 300 минут по 40, последняя катка не влезает целиком
+        assert_eq!(marks.len(), 7); // 300 минут по 40, последняя игра не влезает целиком
         assert!((marks[0] - 100.0 / 7.5).abs() < 0.1);
     }
 
@@ -326,5 +366,42 @@ mod tests {
         c.update(250.0, 0.0);
         assert_eq!(c.update(40.0, 60.0), 40.0);
         assert_eq!(c.update(39.0, 4_000.0), 39.0);
+    }
+
+    /// Полноразмерные на 30 часов: медленнее, но учатся по тем же правилам.
+    #[test]
+    fn long_living_headphones_learn_too() {
+        let mut f = Forecast::new(30.0, Curves::default());
+        assert!((f.estimate(&Status::whole(100), 0.0).unwrap().minutes - 1800.0).abs() < 1.0);
+        let mut now = 0.0;
+        for p in (20..=100).rev() {
+            f.observe(&Status::whole(p), now);
+            now += 3600.0 * 0.2; // на деле 20 часов вместо 30
+        }
+        let e = f.estimate(&Status::whole(100), now).unwrap();
+        assert_eq!((e.side, e.trusted), (WHOLE, true));
+        assert!((e.minutes - 1200.0).abs() < 90.0, "{e:?}");
+    }
+
+    /// AirPods сообщают заряд десятками, а время всё равно должно идти.
+    #[test]
+    fn coarse_source_keeps_ticking() {
+        let mut f = Forecast::default();
+        let status = |p| Status { step: 10, ..both(p, p) };
+        f.observe(&status(80), 0.0);
+        let at = |f: &Forecast, minutes: f64| f.estimate(&status(80), minutes * 60.0).unwrap().minutes;
+        assert!((at(&f, 0.0) - at(&f, 25.0) - 25.0).abs() < 0.1);
+        assert!((at(&f, 0.0) - at(&f, 300.0) - 30.0).abs() < 0.1, "не дальше следующего шага");
+    }
+
+    /// Windows не говорит, с каким шагом модель сообщает заряд: видно по первому падению.
+    #[test]
+    fn step_is_noticed_by_itself() {
+        let mut f = Forecast::new(30.0, Curves::default());
+        for (percent, hour) in [(90, 0.0), (80, 3.0), (70, 6.0)] {
+            f.observe(&Status::whole(percent), hour * 3600.0);
+        }
+        let at = |hour: f64| f.estimate(&Status::whole(70), hour * 3600.0).unwrap().minutes;
+        assert!((at(6.0) - at(8.0) - 120.0).abs() < 1.0);
     }
 }
