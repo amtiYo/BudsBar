@@ -73,6 +73,7 @@ pub static TEXT: Text = Text {
     game_length: "Oyun süresi",
     low_sound: "Düşük şarj sesi",
     autostart: "Windows ile başlat",
+    auto_update: "Otomatik güncelle",
     hide_when_away: "Kulaklık yokken gizle",
     quit: "BudsBar'ı kapat",
     copy_report: "Raporu kopyala",

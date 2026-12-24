@@ -7,8 +7,7 @@ use windows::Win32::Foundation::DEVPROPKEY;
 use windows::core::{GUID, HSTRING, w};
 
 /// The property that Windows Settings take the percentage from.
-const BATTERY: DEVPROPKEY =
-    DEVPROPKEY { fmtid: GUID::from_u128(0x104ea319_6ee2_4701_bd47_8ddbf425bbe5), pid: 2 };
+const BATTERY: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x104ea319_6ee2_4701_bd47_8ddbf425bbe5), pid: 2 };
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct Known {
@@ -70,7 +69,9 @@ mod tests {
 
     #[test]
     fn finds_apple_product_number() {
-        let id = |vendor| format!(r"BTHENUM\{{0000111E-0000-1000-8000-00805F9B34FB}}_VID&{vendor}_PID&2014\7&1&0&AABBCCDDEEFF_C0");
+        let id = |vendor| {
+            format!(r"BTHENUM\{{0000111E-0000-1000-8000-00805F9B34FB}}_VID&{vendor}_PID&2014\7&1&0&AABBCCDDEEFF_C0")
+        };
         assert_eq!(apple_product(&id("0001004C")), Some(0x2014));
         assert_eq!(apple_product(&id("000205AC")), Some(0x2014));
         assert_eq!(apple_product(&id("00010075")), None);

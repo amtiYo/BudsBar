@@ -42,7 +42,8 @@ pub fn repair() {
     }
 }
 
-fn packaged() -> bool {
+/// Installed from the Microsoft Store.
+pub fn packaged() -> bool {
     unsafe { GetCurrentPackageFullName(&mut 0, None) != APPMODEL_ERROR_NO_PACKAGE }
 }
 
@@ -68,7 +69,13 @@ fn registered() -> bool {
     let mut size = flags.len() as u32;
     let read = unsafe {
         RegGetValueW(
-            HKEY_CURRENT_USER, APPROVED, VALUE, RRF_RT_REG_BINARY, None, Some(flags.as_mut_ptr() as _), Some(&mut size),
+            HKEY_CURRENT_USER,
+            APPROVED,
+            VALUE,
+            RRF_RT_REG_BINARY,
+            None,
+            Some(flags.as_mut_ptr() as _),
+            Some(&mut size),
         )
     };
     read != ERROR_SUCCESS || flags[0] & 1 == 0
@@ -80,9 +87,7 @@ fn register(on: bool) {
         if on {
             let command = command();
             let bytes = (command.len() + 1) * 2;
-            let _ = RegSetKeyValueW(
-                HKEY_CURRENT_USER, RUN, VALUE, REG_SZ.0, Some(command.as_ptr() as _), bytes as u32,
-            );
+            let _ = RegSetKeyValueW(HKEY_CURRENT_USER, RUN, VALUE, REG_SZ.0, Some(command.as_ptr() as _), bytes as u32);
         } else {
             let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, VALUE);
         }

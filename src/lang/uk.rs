@@ -73,6 +73,7 @@ pub static TEXT: Text = Text {
     game_length: "Тривалість гри",
     low_sound: "Звук за низького заряду",
     autostart: "Запускати разом із Windows",
+    auto_update: "Оновлювати автоматично",
     hide_when_away: "Ховати без навушників",
     quit: "Закрити BudsBar",
     copy_report: "Скопіювати звіт",

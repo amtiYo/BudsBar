@@ -73,6 +73,7 @@ pub static TEXT: Text = Text {
     game_length: "1試合の長さ",
     low_sound: "残量低下の通知音",
     autostart: "Windowsと同時に起動",
+    auto_update: "自動で更新",
     hide_when_away: "未接続のとき隠す",
     quit: "BudsBarを終了",
     copy_report: "レポートをコピー",

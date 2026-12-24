@@ -37,10 +37,8 @@ pub struct Theme {
 impl Theme {
     /// The theme of the taskbar: it may differ from the theme of apps.
     pub fn current() -> Self {
-        let light = read_dword(
-            w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
-            w!("SystemUsesLightTheme"),
-        );
+        let light =
+            read_dword(w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"), w!("SystemUsesLightTheme"));
         match contrast_theme() {
             Some(theme) => theme,
             None => Self::new(light == Some(0) || light.is_none(), accent_palette()),
@@ -76,11 +74,8 @@ impl Theme {
 
     /// When Windows can't or won't blur the background, the sheet has to be opaque.
     pub fn solid(self) -> Self {
-        let sheet = if self.sheet.3 == 1.0 {
-            self.sheet
-        } else {
-            Color::hex(if self.dark { 0x2C2C2C } else { 0xF6F6F6 }, 1.0)
-        };
+        let sheet =
+            if self.sheet.3 == 1.0 { self.sheet } else { Color::hex(if self.dark { 0x2C2C2C } else { 0xF6F6F6 }, 1.0) };
         Self { sheet, ..self }
     }
 
@@ -157,7 +152,10 @@ fn contrast_theme() -> Option<Theme> {
     let mut info = HIGHCONTRASTW { cbSize: size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
     let read = unsafe {
         SystemParametersInfoW(
-            SPI_GETHIGHCONTRAST, info.cbSize, Some(&raw mut info as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            SPI_GETHIGHCONTRAST,
+            info.cbSize,
+            Some(&raw mut info as _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
         )
     };
     if read.is_err() || !info.dwFlags.contains(HCF_HIGHCONTRASTON) {
@@ -168,7 +166,10 @@ fn contrast_theme() -> Option<Theme> {
         Color::hex((bgr & 0xFF) << 16 | bgr & 0xFF00 | bgr >> 16 & 0xFF, 1.0)
     };
     Some(Theme::contrast(
-        system(COLOR_WINDOW), system(COLOR_WINDOWTEXT), system(COLOR_HIGHLIGHT), system(COLOR_HIGHLIGHTTEXT),
+        system(COLOR_WINDOW),
+        system(COLOR_WINDOWTEXT),
+        system(COLOR_HIGHLIGHT),
+        system(COLOR_HIGHLIGHTTEXT),
         system(COLOR_HOTLIGHT),
     ))
 }

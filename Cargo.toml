@@ -20,6 +20,7 @@ windows-numerics = "0.101"
 version = "0.101"
 features = [
     "ApplicationModel",
+    "Data_Json",
     "Devices_Bluetooth_Advertisement",
     "Foundation",
     "Foundation_Collections",
@@ -37,8 +38,10 @@ features = [
     "Win32_Graphics_Gdi",
     "Win32_Globalization",
     "Win32_Media_Audio",
+    "Win32_Networking_WinHttp",
     "Win32_Networking_WinSock",
     "Win32_Security",
+    "Win32_Security_Cryptography",
     "Win32_Storage_Packaging_Appx",
     "Win32_System_Com",
     "Win32_System_DataExchange",
@@ -58,7 +61,7 @@ features = [
 
 [dev-dependencies.windows]
 version = "0.101"
-features = ["Win32_System_StationsAndDesktops"]
+features = ["Win32_System_ProcessStatus", "Win32_System_StationsAndDesktops"]
 
 [profile.release]
 opt-level = "s"

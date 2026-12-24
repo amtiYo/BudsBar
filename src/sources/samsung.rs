@@ -122,9 +122,7 @@ fn crc_ok(body: &[u8]) -> bool {
 
 fn crc16(data: &[u8]) -> u16 {
     data.iter().fold(0u16, |crc, &byte| {
-        (0..8).fold(crc ^ (byte as u16) << 8, |crc, _| {
-            if crc & 0x8000 != 0 { crc << 1 ^ 0x1021 } else { crc << 1 }
-        })
+        (0..8).fold(crc ^ (byte as u16) << 8, |crc, _| if crc & 0x8000 != 0 { crc << 1 ^ 0x1021 } else { crc << 1 })
     })
 }
 
@@ -191,7 +189,8 @@ mod tests {
     #[test]
     fn short_status_reports_case_and_charging() {
         // The left one is in, the right one is charging in the case, the case has 64%.
-        let status = Reader::new("Galaxy Buds2 Pro", false).push(&frame(0x60, &[14, 41, 77, 1, 1, 0x13, 64, 0x04])).unwrap();
+        let status =
+            Reader::new("Galaxy Buds2 Pro", false).push(&frame(0x60, &[14, 41, 77, 1, 1, 0x13, 64, 0x04])).unwrap();
         let [left, right] = buds(&status);
         assert!(left.worn());
         assert_eq!(right, Unit { percent: 77, placement: Placement::InCase, charging: true });
@@ -209,7 +208,8 @@ mod tests {
 
     #[test]
     fn unknown_case_level_is_none() {
-        let status = Reader::new("Galaxy Buds2 Pro", false).push(&frame(0x60, &[14, 41, 77, 1, 1, 0x11, 101, 0])).unwrap();
+        let status =
+            Reader::new("Galaxy Buds2 Pro", false).push(&frame(0x60, &[14, 41, 77, 1, 1, 0x11, 101, 0])).unwrap();
         assert_eq!(status.case, None);
     }
 

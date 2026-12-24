@@ -73,6 +73,7 @@ pub static TEXT: Text = Text {
     game_length: "한 판 길이",
     low_sound: "배터리 부족 알림음",
     autostart: "Windows 시작 시 실행",
+    auto_update: "자동 업데이트",
     hide_when_away: "헤드폰이 없으면 숨기기",
     quit: "BudsBar 종료",
     copy_report: "보고서 복사",

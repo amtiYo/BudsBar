@@ -1,11 +1,11 @@
 //! The problem report: a text to paste into an issue. It never goes anywhere by itself and has
 //! no Bluetooth addresses in it. Always in English, so that anyone can help.
 
+use crate::lang::Lang;
 use crate::link::{Device, Headset, Source};
 use crate::models::{Channel, Form};
 use crate::shell::{Edge, Windows};
 use crate::status::{Charge, Placement, Status, Unit};
-use crate::lang::Lang;
 use std::fmt::Write;
 use std::path::PathBuf;
 
@@ -167,9 +167,17 @@ mod tests {
         let model = recognize("Galaxy Buds2 Pro", 0, None).unwrap();
         let headset = Headset::new(0xA1B2C3D4E5F6, "Galaxy Buds2 Pro".into(), model);
         let status = Status::whole(81);
-        let text = write(&Facts { headset: Some(&headset), status: Some((status, Source::Windows)), refusal: 10048, ..facts() });
+        let text = write(&Facts {
+            headset: Some(&headset),
+            status: Some((status, Source::Windows)),
+            refusal: 10048,
+            ..facts()
+        });
         assert!(text.contains("Headphones: Galaxy Buds2 Pro (earbuds, Samsung)\r\n"), "{text}");
-        assert!(text.contains("Charge: common 81%\r\nSource: Windows, step 1%\r\nChannel refused: 10048\r\n"), "{text}");
+        assert!(
+            text.contains("Charge: common 81%\r\nSource: Windows, step 1%\r\nChannel refused: 10048\r\n"),
+            "{text}"
+        );
         assert!(text.contains("Windows: 24H2, build 26100.4652\r\n"), "{text}");
         assert!(!text.to_uppercase().contains("A1B2C3"), "the address is private: {text}");
     }

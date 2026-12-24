@@ -35,11 +35,8 @@ static OVER_EAR: [Piece; 5] = [
     block(15.0, 12.9, 5.4, 9.2, 2.4),
 ];
 static SQUARE_CASE: [Piece; 2] = [block(8.0, 8.0, 16.0, 16.0, 5.4), block(8.0, 8.0, 5.6, 1.0, 0.5).cut()];
-static POCKET_CASE: [Piece; 3] = [
-    block(9.0, 8.0, 18.0, 13.0, 4.6),
-    block(9.0, 6.4, 30.0, 0.7, 0.0).cut(),
-    oval(9.0, 9.6, 1.2, 1.2).cut(),
-];
+static POCKET_CASE: [Piece; 3] =
+    [block(9.0, 8.0, 18.0, 13.0, 4.6), block(9.0, 6.4, 30.0, 0.7, 0.0).cut(), oval(9.0, 9.6, 1.2, 1.2).cut()];
 
 /// What to fill with: the level from 0 to 1, the color of the charge and the color of the empty part.
 #[derive(Clone, Copy)]
@@ -52,7 +49,13 @@ pub struct Fill {
 /// `outline` is the silhouette in the color of the empty part, `lit` covers it up to the charge level.
 /// Whatever is missing in `lit` always keeps the color of the empty part.
 fn draw(
-    c: &mut Canvas, outline: &'static [Piece], lit: &'static [Piece], at: (f32, f32), k: f32, mirror: Option<f32>, f: Fill,
+    c: &mut Canvas,
+    outline: &'static [Piece],
+    lit: &'static [Piece],
+    at: (f32, f32),
+    k: f32,
+    mirror: Option<f32>,
+    f: Fill,
 ) {
     let (Ok(outline), Ok(lit)) = (c.gfx().shape(outline), c.gfx().shape(lit)) else { return };
     let (x, y, w, h) = outline.bounds();

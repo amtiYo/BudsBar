@@ -71,7 +71,21 @@ fn version() -> Vec<u8> {
     let (major, minor, patch) =
         (number("CARGO_PKG_VERSION_MAJOR"), number("CARGO_PKG_VERSION_MINOR"), number("CARGO_PKG_VERSION_PATCH"));
     let mut fixed = Vec::new();
-    for v in [0xFEEF04BD, 0x10000, major << 16 | minor, patch << 16, major << 16 | minor, patch << 16, 0x3F, 0, 0x40004, 1, 0, 0, 0] {
+    for v in [
+        0xFEEF04BD,
+        0x10000,
+        major << 16 | minor,
+        patch << 16,
+        major << 16 | minor,
+        patch << 16,
+        0x3F,
+        0,
+        0x40004,
+        1,
+        0,
+        0,
+        0,
+    ] {
         fixed.extend(v.to_le_bytes());
     }
     let text = std::env::var("CARGO_PKG_VERSION").unwrap();

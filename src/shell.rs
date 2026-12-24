@@ -1,8 +1,9 @@
 //! Small questions to Windows: where the taskbar is, what time it is, whether a game has taken the screen.
 
 use std::time::{SystemTime, UNIX_EPOCH};
-use windows::Win32::Devices::Bluetooth::*;
 use windows::System::UserProfile::GlobalizationPreferences;
+use windows::Win32::Devices::Bluetooth::*;
+use windows::Win32::Foundation::SYSTEMTIME;
 use windows::Win32::Foundation::*;
 use windows::Win32::Globalization::{GetTimeFormatEx, TIME_NOSECONDS};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromWindow};
@@ -10,7 +11,6 @@ use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::Memory::*;
 use windows::Win32::System::Ole::CF_UNICODETEXT;
 use windows::Win32::System::Registry::*;
-use windows::Win32::Foundation::SYSTEMTIME;
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::*;
@@ -133,7 +133,10 @@ pub fn animations_enabled() -> bool {
     let mut on = BOOL(1);
     let _ = unsafe {
         SystemParametersInfoW(
-            SPI_GETCLIENTAREAANIMATION, 0, Some(&raw mut on as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some(&raw mut on as _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
         )
     };
     on.as_bool()
@@ -158,9 +161,8 @@ impl RadioWatch {
                 dbch_handle: radio,
                 ..Default::default()
             };
-            let notify = RegisterDeviceNotificationW(
-                HANDLE(window.0), &raw const filter as _, DEVICE_NOTIFY_WINDOW_HANDLE,
-            );
+            let notify =
+                RegisterDeviceNotificationW(HANDLE(window.0), &raw const filter as _, DEVICE_NOTIFY_WINDOW_HANDLE);
             match notify {
                 Ok(notify) => Some(Self { radio, notify }),
                 Err(_) => {
@@ -190,9 +192,8 @@ pub fn watch_adapters(window: HWND) {
         dbcc_classguid: GUID_BTHPORT_DEVICE_INTERFACE,
         ..Default::default()
     };
-    let _ = unsafe {
-        RegisterDeviceNotificationW(HANDLE(window.0), &raw const filter as _, DEVICE_NOTIFY_WINDOW_HANDLE)
-    };
+    let _ =
+        unsafe { RegisterDeviceNotificationW(HANDLE(window.0), &raw const filter as _, DEVICE_NOTIFY_WINDOW_HANDLE) };
 }
 
 pub enum RadioEvent {
@@ -226,18 +227,16 @@ pub fn radio_event(wparam: WPARAM, lparam: LPARAM) -> Option<RadioEvent> {
 pub fn registry_text(root: HKEY, key: PCWSTR, value: PCWSTR) -> Option<String> {
     let mut buf = [0u16; 1024];
     let mut size = size_of_val(&buf) as u32;
-    let read = unsafe {
-        RegGetValueW(root, key, value, RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as _), Some(&mut size))
-    };
+    let read =
+        unsafe { RegGetValueW(root, key, value, RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as _), Some(&mut size)) };
     let len = (size as usize / 2).saturating_sub(1).min(buf.len());
     (read == ERROR_SUCCESS).then(|| String::from_utf16_lossy(&buf[..len]))
 }
 
 pub fn registry_number(root: HKEY, key: PCWSTR, value: PCWSTR) -> Option<u32> {
     let (mut data, mut size) = (0u32, 4u32);
-    let read = unsafe {
-        RegGetValueW(root, key, value, RRF_RT_REG_DWORD, None, Some(&raw mut data as _), Some(&mut size))
-    };
+    let read =
+        unsafe { RegGetValueW(root, key, value, RRF_RT_REG_DWORD, None, Some(&raw mut data as _), Some(&mut size)) };
     (read == ERROR_SUCCESS).then_some(data)
 }
 
@@ -350,7 +349,13 @@ mod tests {
         let rect = RECT { left, top, right, bottom };
         let monitor = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
         Taskbar {
-            window: HWND::default(), tray: HWND::default(), rect, monitor, edge: edge(rect, monitor), tray_at: 0, scale: 1.0,
+            window: HWND::default(),
+            tray: HWND::default(),
+            rect,
+            monitor,
+            edge: edge(rect, monitor),
+            tray_at: 0,
+            scale: 1.0,
         }
     }
 

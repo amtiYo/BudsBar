@@ -21,8 +21,19 @@ use std::ops::Deref;
 
 /// Order of the list in the settings: English first, then by native name.
 static ALL: [&Text; 13] = [
-    &en::TEXT, &de::TEXT, &es::TEXT, &fr::TEXT, &it::TEXT, &pl::TEXT, &pt_br::TEXT, &tr::TEXT, &ru::TEXT, &uk::TEXT,
-    &ja::TEXT, &ko::TEXT, &zh_cn::TEXT,
+    &en::TEXT,
+    &de::TEXT,
+    &es::TEXT,
+    &fr::TEXT,
+    &it::TEXT,
+    &pl::TEXT,
+    &pt_br::TEXT,
+    &tr::TEXT,
+    &ru::TEXT,
+    &uk::TEXT,
+    &ja::TEXT,
+    &ko::TEXT,
+    &zh_cn::TEXT,
 ];
 
 /// One of the languages in `ALL`. Derefs to its texts.
@@ -44,7 +55,9 @@ impl Lang {
             return None;
         }
         let primary = |t: &str| t.split('-').next().unwrap_or_default().to_lowercase();
-        Self::all().find(|l| l.tag.to_lowercase() == tag).or_else(|| Self::all().find(|l| primary(l.tag) == primary(&tag)))
+        Self::all()
+            .find(|l| l.tag.to_lowercase() == tag)
+            .or_else(|| Self::all().find(|l| primary(l.tag) == primary(&tag)))
     }
 
     /// The first language from the Windows list that BudsBar speaks.
@@ -85,7 +98,13 @@ impl Plural {
             Self::ZeroOne => (n > 1) as usize,
             Self::East if n % 10 == 1 && n % 100 != 11 => 0,
             Self::Polish if n == 1 => 0,
-            Self::East | Self::Polish => if few { 1 } else { 2 },
+            Self::East | Self::Polish => {
+                if few {
+                    1
+                } else {
+                    2
+                }
+            }
         }
     }
 
@@ -204,6 +223,7 @@ texts! {
     game_length: Line,
     low_sound: Line,
     autostart: Line,
+    auto_update: Line,
     hide_when_away: Line,
     quit: Line,
     copy_report: Line,
@@ -329,7 +349,10 @@ mod tests {
         let en = Lang::ENGLISH;
         assert_eq!(en.duration_short(251.9), "4 h 11 m");
         assert_eq!([180.2, 59.9, 0.4].map(|m| en.duration(m)), ["3 h", "59 min", "under a minute"]);
-        assert_eq!([5.0, 900.0, 7_300.0, 200_000.0].map(|s| en.ago(s)), ["just now", "15 min ago", "2 h ago", "2 d ago"]);
+        assert_eq!(
+            [5.0, 900.0, 7_300.0, 200_000.0].map(|s| en.ago(s)),
+            ["just now", "15 min ago", "2 h ago", "2 d ago"]
+        );
     }
 
     #[test]

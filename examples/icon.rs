@@ -50,7 +50,7 @@ fn draw(gfx: &Gfx, size: i32) -> windows::core::Result<Vec<u8>> {
         for p in row.chunks(4) {
             // In an ico the color is not multiplied by the alpha.
             let a = p[3] as u32;
-            let un = |v: u8| if a == 0 { 0 } else { (v as u32 * 255 / a).min(255) as u8 };
+            let un = |v: u8| (v as u32 * 255).checked_div(a).unwrap_or(0).min(255) as u8;
             out.extend([un(p[0]), un(p[1]), un(p[2]), p[3]]);
         }
     }

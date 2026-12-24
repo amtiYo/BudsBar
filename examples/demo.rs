@@ -59,5 +59,7 @@ fn main() -> windows::core::Result<()> {
             }
         },
         store,
+        None,
     )
+    .map(drop)
 }

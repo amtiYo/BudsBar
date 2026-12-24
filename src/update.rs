@@ -1,0 +1,326 @@
+//! Updates from GitHub Releases. A thread asks for the latest release a few times a day, checks the
+//! download and puts it in place of the exe. The window then restarts the program at a quiet moment.
+//!
+//! These requests are the only ones the program makes, and with updates turned off it makes none.
+
+use crate::startup;
+use std::io::{Error, Result};
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::time::{Duration, Instant};
+use windows::Data::Json::JsonObject;
+use windows::Win32::Networking::WinHttp::*;
+use windows::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
+use windows::core::{HSTRING, PCWSTR, h, w};
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const RELEASES: PCWSTR = w!("https://github.com/megatocha/BudsBar/releases");
+const LATEST: &str = "https://api.github.com/repos/megatocha/BudsBar/releases/latest";
+const DOWNLOADS: &str = "https://github.com/megatocha/BudsBar/releases/download/";
+const FILE: &str = "BudsBar.exe";
+
+/// After a start Windows has enough to do, and the network may not be there yet.
+const FIRST: Duration = Duration::from_secs(15);
+const NEXT: Duration = Duration::from_secs(4 * 3600);
+const AFTER_FAILURE: Duration = Duration::from_secs(20 * 60);
+/// The exe is under one megabyte. Something this large is not it.
+const LIMIT: usize = 32 << 20;
+const PROBE: Duration = Duration::from_secs(20);
+
+/// Downloads a file. Tests and the demo bring their own.
+pub type Fetch = Box<dyn Fn(&str) -> Result<Vec<u8>> + Send>;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum News {
+    /// The new exe is in place, a restart is all that is left.
+    Installed,
+    /// There is a newer version, but the exe can't be replaced here.
+    Available(String),
+}
+
+pub struct Updater {
+    turn: Sender<bool>,
+    news: Receiver<News>,
+}
+
+impl Updater {
+    /// `notify` is called from the thread when there is news.
+    pub fn start(fetch: Fetch, on: bool, notify: impl Fn() + Send + 'static) -> Option<Self> {
+        let exe = std::env::current_exe().ok()?;
+        let (turn, turned) = channel();
+        let (tell, news) = channel();
+        let work = move || {
+            clean(&exe);
+            let (mut on, mut pause) = (on, FIRST);
+            loop {
+                let turned = if on { turned.recv_timeout(pause) } else { turned.recv().map_err(Into::into) };
+                match turned {
+                    // Just turned on: look at once.
+                    Ok(now) => (on, pause) = (now, Duration::from_secs(1)),
+                    Err(RecvTimeoutError::Disconnected) => return,
+                    Err(RecvTimeoutError::Timeout) => {
+                        let found = check(&fetch, &exe);
+                        pause = if found.is_ok() { NEXT } else { AFTER_FAILURE };
+                        let Ok(Some(found)) = found else { continue };
+                        let installed = found == News::Installed;
+                        let _ = tell.send(found);
+                        notify();
+                        if installed {
+                            return;
+                        }
+                    }
+                }
+            }
+        };
+        std::thread::Builder::new().name("update".into()).stack_size(256 * 1024).spawn(work).ok()?;
+        Some(Self { turn, news })
+    }
+
+    pub fn turn(&self, on: bool) {
+        let _ = self.turn.send(on);
+    }
+
+    pub fn news(&self) -> Option<News> {
+        self.news.try_iter().last()
+    }
+}
+
+/// Only official builds replace themselves: `build.ps1` sets the mark. The Microsoft Store, winget and
+/// Scoop bring updates themselves and expect the exe to stay the way they put it.
+pub fn possible() -> bool {
+    let exe = std::env::current_exe().unwrap_or_default().to_string_lossy().to_lowercase();
+    let managed = [r"\winget\packages\", r"\scoop\apps\"].iter().any(|folder| exe.contains(folder));
+    option_env!("BUDSBAR_OFFICIAL").is_some() && !managed && !startup::packaged()
+}
+
+/// Starts the program that is now in place of this one.
+pub fn restart() {
+    let Ok(exe) = std::env::current_exe() else { return };
+    if Command::new(&exe).spawn().is_err() && std::fs::rename(exe.with_extension("old"), &exe).is_ok() {
+        let _ = Command::new(&exe).spawn();
+    }
+}
+
+fn check(fetch: &Fetch, exe: &Path) -> Result<Option<News>> {
+    let answer = String::from_utf8(fetch(LATEST)?).map_err(Error::other)?;
+    let release = Release::parse(&answer).ok_or_else(|| Error::other("not a release of BudsBar"))?;
+    if release.version <= version(VERSION).unwrap_or_default() {
+        return Ok(None);
+    }
+    let bytes = fetch(&release.url)?;
+    if sha256(&bytes) != release.sha256 {
+        return Err(Error::other("the download is damaged"));
+    }
+    match replace(exe, &bytes) {
+        Ok(()) => Ok(Some(News::Installed)),
+        Err(_) => {
+            let _ = std::fs::remove_file(fresh(exe));
+            let (major, minor, patch) = release.version;
+            Ok(Some(News::Available(format!("{major}.{minor}.{patch}"))))
+        }
+    }
+}
+
+type Version = (u32, u32, u32);
+
+fn version(text: &str) -> Option<Version> {
+    let mut numbers = text.trim_start_matches('v').split('.').map(|n| n.parse().ok());
+    let version = (numbers.next()??, numbers.next()??, numbers.next()??);
+    numbers.next().is_none().then_some(version)
+}
+
+#[derive(Debug, PartialEq)]
+struct Release {
+    version: Version,
+    url: String,
+    /// In hex, computed by GitHub when the file was uploaded.
+    sha256: String,
+}
+
+impl Release {
+    fn parse(json: &str) -> Option<Self> {
+        let release = JsonObject::Parse(&HSTRING::from(json)).ok()?;
+        let text = |object: &JsonObject, key| Some(object.GetNamedString(key).ok()?.to_string_lossy());
+        let assets = release.GetNamedArray(h!("assets")).ok()?;
+        let asset = (0..assets.Size().ok()?)
+            .filter_map(|i| assets.GetObjectAt(i).ok())
+            .find(|asset| text(asset, h!("name")).is_some_and(|name| name == FILE))?;
+        let url = text(&asset, h!("browser_download_url")).filter(|url| url.starts_with(DOWNLOADS))?;
+        let sha256 = text(&asset, h!("digest"))?.strip_prefix("sha256:")?.to_lowercase();
+        Some(Self { version: version(&text(&release, h!("tag_name"))?)?, url, sha256 })
+    }
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    let mut hash = [0u8; 32];
+    let status = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, bytes, &mut hash) };
+    if status.is_ok() { hash.iter().map(|b| format!("{b:02x}")).collect() } else { String::new() }
+}
+
+fn fresh(exe: &Path) -> PathBuf {
+    exe.with_extension("new")
+}
+
+/// A running exe can't be overwritten, but it can be renamed.
+fn replace(exe: &Path, bytes: &[u8]) -> Result<()> {
+    let (fresh, old) = (fresh(exe), exe.with_extension("old"));
+    std::fs::write(&fresh, bytes)?;
+    probe(&fresh)?;
+    let _ = std::fs::remove_file(&old);
+    std::fs::rename(exe, &old)?;
+    std::fs::rename(&fresh, exe).inspect_err(|_| drop(std::fs::rename(&old, exe)))
+}
+
+/// An antivirus or Smart App Control may refuse the new exe. Better to learn it while the old one is still running.
+fn probe(exe: &Path) -> Result<()> {
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut child = Command::new(exe).arg("--version").creation_flags(CREATE_NO_WINDOW).spawn()?;
+    let start = Instant::now();
+    loop {
+        match child.try_wait()? {
+            Some(status) if status.success() => return Ok(()),
+            Some(status) => return Err(Error::other(format!("the new version fails with {status}"))),
+            None if start.elapsed() > PROBE => {
+                let _ = child.kill();
+                return Err(Error::other("the new version hangs"));
+            }
+            None => std::thread::sleep(Duration::from_millis(50)),
+        }
+    }
+}
+
+/// Removes what the last update left. The old program may still be closing, so it takes a few attempts.
+fn clean(exe: &Path) {
+    for file in [fresh(exe), exe.with_extension("old")] {
+        for _ in 0..10 {
+            if !file.exists() || std::fs::remove_file(&file).is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+}
+
+/// Downloads over HTTPS with the proxy and the certificates of Windows.
+pub fn download(url: &str) -> Result<Vec<u8>> {
+    struct Handle(*mut std::ffi::c_void);
+
+    impl Handle {
+        fn new(raw: *mut std::ffi::c_void) -> Result<Self> {
+            if raw.is_null() { Err(Error::last_os_error()) } else { Ok(Self(raw)) }
+        }
+    }
+
+    impl Drop for Handle {
+        fn drop(&mut self) {
+            let _ = unsafe { WinHttpCloseHandle(self.0) };
+        }
+    }
+
+    let address = url.strip_prefix("https://").and_then(|rest| rest.split_once('/'));
+    let (host, path) = address.ok_or_else(|| Error::other("not an https address"))?;
+    let agent = HSTRING::from(format!("BudsBar/{VERSION}"));
+    unsafe {
+        let session = Handle::new(WinHttpOpen(&agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, None, None, 0))?;
+        let connection = Handle::new(WinHttpConnect(session.0, &HSTRING::from(host), 443, 0))?;
+        let path = HSTRING::from(format!("/{path}"));
+        let request =
+            WinHttpOpenRequest(connection.0, w!("GET"), &path, None, None, std::ptr::null(), WINHTTP_FLAG_SECURE);
+        let request = Handle::new(request)?;
+        WinHttpSendRequest(request.0, None, None, 0, 0, 0)?;
+        WinHttpReceiveResponse(request.0, std::ptr::null_mut())?;
+        let (mut status, mut size) = (0u32, 4u32);
+        let query = WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER;
+        WinHttpQueryHeaders(request.0, query, None, Some(&raw mut status as _), &mut size, std::ptr::null_mut())?;
+        if status != 200 {
+            return Err(Error::other(format!("the server answered {status}")));
+        }
+        let mut bytes = Vec::new();
+        let mut chunk = vec![0u8; 64 * 1024];
+        loop {
+            let mut read = 0;
+            WinHttpReadData(request.0, chunk.as_mut_ptr() as _, chunk.len() as u32, &mut read)?;
+            if read == 0 {
+                return Ok(bytes);
+            }
+            bytes.extend(&chunk[..read as usize]);
+            if bytes.len() > LIMIT {
+                return Err(Error::other("the file is too large"));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HASH: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+    fn answer(tag: &str, url: &str) -> String {
+        format!(
+            r#"{{"tag_name":"{tag}","body":"\"assets\"","assets":[
+                {{"name":"BudsBar.msix","browser_download_url":"{DOWNLOADS}x","digest":null}},
+                {{"name":"{FILE}","browser_download_url":"{url}","digest":"sha256:{HASH}"}}]}}"#
+        )
+    }
+
+    #[test]
+    fn reads_the_release() {
+        assert_eq!(sha256(b"abc"), HASH);
+        let url = format!("{DOWNLOADS}v1.20.3/{FILE}");
+        let release = Release::parse(&answer("v1.20.3", &url)).unwrap();
+        assert_eq!(release, Release { version: (1, 20, 3), url, sha256: HASH.into() });
+        assert_eq!(Release::parse(&answer("v1.20.3", "https://example.com/BudsBar.exe")), None, "only our releases");
+        assert_eq!(Release::parse(r#"{"message":"Not Found"}"#), None);
+        assert_eq!(["1.2", "v1.2.3-beta", "", "1.2.3.4"].map(version), [None; 4]);
+        assert!(version("v0.10.0") > version("0.9.9"));
+    }
+
+    /// Serves one release and counts what has been asked for.
+    fn server(tag: &'static str, file: Vec<u8>, hash: String) -> Fetch {
+        Box::new(move |url| {
+            let path = format!("{DOWNLOADS}{tag}/{FILE}");
+            match url {
+                LATEST => Ok(answer(tag, &path).replace(HASH, &hash).into_bytes()),
+                url if url == path => Ok(file.clone()),
+                url => Err(Error::other(url.to_string())),
+            }
+        })
+    }
+
+    #[test]
+    fn replaces_the_exe_and_never_loses_it() {
+        let folder = std::env::temp_dir().join(format!("budsbar-{}-update", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let exe = folder.join(FILE);
+        std::fs::write(&exe, "old").unwrap();
+        let now = || std::fs::read(&exe).unwrap();
+        // Any program that takes `--version` and exits well will do as the new version.
+        let good = std::fs::read(std::env::var_os("CARGO").expect("tests run under cargo")).unwrap();
+
+        let same: &'static str = concat!("v", env!("CARGO_PKG_VERSION"));
+        assert_eq!(check(&server(same, good.clone(), sha256(&good)), &exe).unwrap(), None);
+        assert!(check(&server("v99.0.0", good.clone(), sha256(b"other")), &exe).is_err(), "a wrong hash");
+        let broken = check(&server("v99.0.0", b"not an exe".to_vec(), sha256(b"not an exe")), &exe).unwrap();
+        assert_eq!(broken, Some(News::Available("99.0.0".into())));
+        assert_eq!(now(), b"old");
+
+        assert_eq!(check(&server("v99.0.0", good.clone(), sha256(&good)), &exe).unwrap(), Some(News::Installed));
+        assert!(now() == good && exe.with_extension("old").exists());
+        clean(&exe);
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1, "nothing but the exe is left");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    #[ignore = "needs the internet"]
+    fn live() {
+        let answer = download("https://api.github.com/repos/xanderfrangos/twinkle-tray/releases/latest").unwrap();
+        assert!(String::from_utf8(answer).unwrap().contains("\"tag_name\""));
+        let error = download("https://api.github.com/repos/megatocha/no-such-repository/releases/latest").unwrap_err();
+        assert_eq!(error.to_string(), "the server answered 404");
+    }
+}

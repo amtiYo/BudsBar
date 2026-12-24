@@ -22,12 +22,7 @@ pub struct Color(pub f32, pub f32, pub f32, pub f32);
 
 impl Color {
     pub const fn hex(rgb: u32, alpha: f32) -> Self {
-        Self(
-            (rgb >> 16 & 0xFF) as f32 / 255.0,
-            (rgb >> 8 & 0xFF) as f32 / 255.0,
-            (rgb & 0xFF) as f32 / 255.0,
-            alpha,
-        )
+        Self((rgb >> 16 & 0xFF) as f32 / 255.0, (rgb >> 8 & 0xFF) as f32 / 255.0, (rgb & 0xFF) as f32 / 255.0, alpha)
     }
 
     pub fn fade(self, by: f32) -> Self {
@@ -198,7 +193,8 @@ impl Gfx {
                 let (w, h) = (p.size.0 / 2.0, p.size.1 / 2.0);
                 let (rx, ry) = (p.radius.0.min(w), p.radius.1.min(h));
                 let rect = D2D_RECT_F { left: -w, top: -h, right: w, bottom: h };
-                let flat = self.d2d.CreateRoundedRectangleGeometry(&D2D1_ROUNDED_RECT { rect, radiusX: rx, radiusY: ry })?;
+                let flat =
+                    self.d2d.CreateRoundedRectangleGeometry(&D2D1_ROUNDED_RECT { rect, radiusX: rx, radiusY: ry })?;
                 let (sin, cos) = p.turn.to_radians().sin_cos();
                 let place = Matrix3x2 { m11: cos, m12: sin, m21: -sin, m22: cos, m31: p.center.0, m32: p.center.1 };
                 let mode = if p.cut { D2D1_COMBINE_MODE_EXCLUDE } else { D2D1_COMBINE_MODE_UNION };
@@ -399,7 +395,15 @@ impl Canvas {
         };
         unsafe {
             UpdateLayeredWindow(
-                window, None, None, Some(&size), Some(self.dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA,
+                window,
+                None,
+                None,
+                Some(&size),
+                Some(self.dc),
+                Some(&POINT::default()),
+                COLORREF(0),
+                Some(&blend),
+                ULW_ALPHA,
             )
         }
     }

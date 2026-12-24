@@ -113,9 +113,18 @@ fn main() -> windows::core::Result<()> {
             let forecast = Forecast::new(model.hours, curves.map(budsbar::settings::parse_curve));
             let status = if model_name == MINE { Status::pair(worn(82), worn(81), None) } else { Status::whole(70) };
             let v = view::build(&view::Input {
-                lang, looks: Looks { form: model.form, case: model.case }, waiting: Waiting::Away,
-                status: Some(&status), estimate: forecast.estimate(&status, 0.0), case: Some(64),
-                last_seen: None, forecast: &forecast, settings: &Settings::default(), now: 0.0, clock: 980.0, tell: shell::time_of_day,
+                lang,
+                looks: Looks { form: model.form, case: model.case },
+                waiting: Waiting::Away,
+                status: Some(&status),
+                estimate: forecast.estimate(&status, 0.0),
+                case: Some(64),
+                last_seen: None,
+                forecast: &forecast,
+                settings: &Settings::default(),
+                now: 0.0,
+                clock: 980.0,
+                tell: shell::time_of_day,
             });
             let pointer = ui::Pointer { hover: band.map(ui::Action::Band), ..Default::default() };
             let mut c = flyout(&gfx)?;
@@ -123,10 +132,11 @@ fn main() -> windows::core::Result<()> {
             save(&c, &dir, &format!("flyout-usage-{name}-{suffix}"));
         }
         let mut c = flyout(&gfx)?;
-        let on = ui::Toggles { signal: 1.0, autostart: 1.0, hide: 0.0 };
-        let pointer = ui::Pointer { hover: Some(ui::Action::Longer), focus: Some(ui::Action::Autostart), pressed: false };
+        let on = ui::Toggles { signal: 1.0, autostart: 1.0, update: Some(1.0), hide: 0.0 };
+        let pointer =
+            ui::Pointer { hover: Some(ui::Action::Longer), focus: Some(ui::Action::Autostart), pressed: false };
         c.paint(sheet, |c| {
-            ui::settings_page(c, &Settings::default(), on, false, &theme, pointer);
+            ui::settings_page(c, &Settings::default(), on, ui::Notes::default(), &theme, pointer);
         });
         save(&c, &dir, &format!("flyout-settings-{suffix}"));
         let mut c = flyout(&gfx)?;
@@ -142,9 +152,18 @@ fn main() -> windows::core::Result<()> {
     let forecast = Forecast::default();
     let settings = Settings::default();
     let v = view::build(&view::Input {
-        lang, looks: Looks { form: model.form, case: model.case }, waiting: Waiting::Away,
-        status: Some(&status), estimate: forecast.estimate(&status, 0.0), case: Some(64),
-        last_seen: None, forecast: &forecast, settings: &settings, now: 0.0, clock: 980.0, tell: shell::time_of_day,
+        lang,
+        looks: Looks { form: model.form, case: model.case },
+        waiting: Waiting::Away,
+        status: Some(&status),
+        estimate: forecast.estimate(&status, 0.0),
+        case: Some(64),
+        last_seen: None,
+        forecast: &forecast,
+        settings: &settings,
+        now: 0.0,
+        clock: 980.0,
+        tell: shell::time_of_day,
     });
     let mut c = flyout(&gfx)?;
     c.paint(theme.sheet, |c| drop(ui::main_page(c, &v, &theme, MINE, ui::Pointer::default())));
@@ -152,7 +171,9 @@ fn main() -> windows::core::Result<()> {
     let mut c = flyout(&gfx)?;
     let on = ui::Toggles { signal: 1.0, ..Default::default() };
     let pointer = ui::Pointer { hover: Some(ui::Action::Longer), ..Default::default() };
-    c.paint(theme.sheet, |c| drop(ui::settings_page(c, &settings, on, false, &theme, pointer)));
+    c.paint(theme.sheet, |c| {
+        drop(ui::settings_page(c, &settings, on, ui::Notes { copied: false, newer: Some("0.5.0") }, &theme, pointer))
+    });
     save(&c, &dir, "flyout-settings-contrast");
     Ok(())
 }

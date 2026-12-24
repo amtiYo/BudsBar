@@ -20,6 +20,7 @@ pub struct Settings {
     pub match_minutes: u32,
     pub signal: bool,
     pub hide_when_away: bool,
+    pub auto_update: bool,
     /// None follows Windows.
     pub language: Option<Lang>,
 }
@@ -32,7 +33,14 @@ impl Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { second_line: SecondLine::Matches, match_minutes: 40, signal: true, hide_when_away: false, language: None }
+        Self {
+            second_line: SecondLine::Matches,
+            match_minutes: 40,
+            signal: true,
+            hide_when_away: false,
+            auto_update: true,
+            language: None,
+        }
     }
 }
 
@@ -137,8 +145,8 @@ impl Store {
             SecondLine::Nothing => "nothing",
         };
         let mut out = format!(
-            "second_line={line}\r\nmatch_minutes={}\r\nsignal={}\r\nhide_when_away={}\r\n",
-            s.match_minutes, s.signal as u8, s.hide_when_away as u8,
+            "second_line={line}\r\nmatch_minutes={}\r\nsignal={}\r\nhide_when_away={}\r\nauto_update={}\r\n",
+            s.match_minutes, s.signal as u8, s.hide_when_away as u8, s.auto_update as u8,
         );
         if let Some(lang) = s.language {
             let _ = write!(out, "language={}\r\n", lang.tag);
@@ -195,6 +203,7 @@ fn parse(text: &str) -> (Settings, Vec<Memory>) {
             }
             "signal" => s.signal = value != "0",
             "hide_when_away" => s.hide_when_away = value == "1",
+            "auto_update" => s.auto_update = value != "0",
             "language" => s.language = Lang::find(value),
             _ => {
                 if devices.is_empty() {
@@ -235,10 +244,11 @@ pub fn parse_curve(value: &str) -> Curve {
     let mut curve = Curve::default();
     for (band, part) in curve.bands.iter_mut().zip(value.split(' ')) {
         let Some((drop, hours)) = part.split_once('/') else { continue };
-        if let (Ok(drop), Ok(hours)) = (drop.parse::<f32>(), hours.parse::<f32>()) {
-            if (0.0..=1000.0).contains(&drop) && (0.0..=100.0).contains(&hours) {
-                *band = Band { drop, hours };
-            }
+        if let (Ok(drop), Ok(hours)) = (drop.parse::<f32>(), hours.parse::<f32>())
+            && (0.0..=1000.0).contains(&drop)
+            && (0.0..=100.0).contains(&hours)
+        {
+            *band = Band { drop, hours };
         }
     }
     curve
@@ -267,6 +277,7 @@ mod tests {
             match_minutes: 35,
             signal: false,
             hide_when_away: true,
+            auto_update: false,
             language: Lang::find("pt-BR"),
         };
         let sony = recognize("WH-1000XM5", 0, None).unwrap();
@@ -282,7 +293,8 @@ mod tests {
 
     #[test]
     fn garbage_falls_back_to_defaults() {
-        let text = "match_minutes=9999\nsecond_line=???\nleft=a/b 1/ -5/2\ncase=300\nlast_seen=7\n[xyz]\ncase=5\n\u{0}=";
+        let text =
+            "match_minutes=9999\nsecond_line=???\nleft=a/b 1/ -5/2\ncase=300\nlast_seen=7\n[xyz]\ncase=5\n\u{0}=";
         let (settings, devices) = parse(text);
         assert_eq!((settings.match_minutes, settings.second_line), (90, SecondLine::Matches));
         assert_eq!(devices, [Memory::new(0, Form::Bean)]);
@@ -293,7 +305,11 @@ mod tests {
     fn old_file_moves_and_keeps_what_was_learned() {
         let folder = folder("move");
         let (old, new) = (folder.join("old.ini"), folder.join("home").join("BudsBar.ini"));
-        std::fs::write(&old, "second_line=time\r\nhide_when_away=1\r\ncase=98\r\nlast_seen=82 1798028585\r\nleft=0/0 9.00/0.8056\r\n").unwrap();
+        std::fs::write(
+            &old,
+            "second_line=time\r\nhide_when_away=1\r\ncase=98\r\nlast_seen=82 1798028585\r\nleft=0/0 9.00/0.8056\r\n",
+        )
+        .unwrap();
         let mut store = Store::moved(&old, new.clone());
         assert!(new.exists() && !old.exists());
         assert_eq!((store.settings.second_line, store.settings.hide_when_away), (SecondLine::Time, true));

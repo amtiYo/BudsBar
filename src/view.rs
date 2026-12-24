@@ -368,7 +368,13 @@ fn part(kind: Kind, unit: Unit, lang: Lang) -> Part {
         Placement::InCase => lang.bud_in_case,
         Placement::Offline => lang.bud_offline,
     };
-    Part { kind, percent: unit.present().then_some(unit.percent), caption, charging: unit.charging, idle: !unit.worn() && !unit.charging }
+    Part {
+        kind,
+        percent: unit.present().then_some(unit.percent),
+        caption,
+        charging: unit.charging,
+        idle: !unit.worn() && !unit.charging,
+    }
 }
 
 /// Over-ear headphones use 2–3% an hour: whole percents are too coarse for them.
@@ -444,7 +450,10 @@ mod tests {
             [v.title, v.detail, v.footer]
         };
         assert_eq!(say("ru"), ["Хватит на 4 игры", "Ещё примерно 3 ч 3 мин, до 19:23", "Расход примерно 20% в час"]);
-        assert_eq!(say("uk"), ["Вистачить на 4 гри", "Ще приблизно 3 год 3 хв, до 19:23", "Витрата приблизно 20% на годину"]);
+        assert_eq!(
+            say("uk"),
+            ["Вистачить на 4 гри", "Ще приблизно 3 год 3 хв, до 19:23", "Витрата приблизно 20% на годину"]
+        );
         assert_eq!(
             say("de"),
             ["Reicht für 4 Spiele", "Noch etwa 3 Std. 3 Min., bis 19:23", "Verbrauch etwa 20\u{a0}% pro Stunde"]
@@ -541,8 +550,18 @@ mod tests {
         let detail = |minutes, clock| {
             let estimate = Estimate { percent: 50, minutes, rate: 25.0, trusted: true, side: 0 };
             build(&Input {
-                lang: Lang::ENGLISH, looks: LOOKS, waiting: Waiting::Away, status: Some(&status), estimate: Some(estimate),
-                case: None, last_seen: None, forecast: &forecast, settings: &settings, now: 0.0, clock, tell,
+                lang: Lang::ENGLISH,
+                looks: LOOKS,
+                waiting: Waiting::Away,
+                status: Some(&status),
+                estimate: Some(estimate),
+                case: None,
+                last_seen: None,
+                forecast: &forecast,
+                settings: &settings,
+                now: 0.0,
+                clock,
+                tell,
             })
             .detail
         };
@@ -586,7 +605,10 @@ mod tests {
             forecast.curves[side].bands = [Band { drop: 15.0, hours: 1.0 }; BANDS];
         }
         assert_eq!(usage(&forecast).note(Some(4), EN), "Uses 15% and 15% an hour");
-        assert_eq!([None, Some(0), Some(9)].map(|b| Usage::range(b, EN)), ["From 100% to 0%", "From 10% to 0%", "From 100% to 90%"]);
+        assert_eq!(
+            [None, Some(0), Some(9)].map(|b| Usage::range(b, EN)),
+            ["From 100% to 0%", "From 10% to 0%", "From 100% to 90%"]
+        );
     }
 
     #[test]
@@ -595,8 +617,18 @@ mod tests {
         let settings = Settings::default();
         let away = |forecast: &Forecast, last_seen| {
             build(&Input {
-                lang: Lang::ENGLISH, looks: LOOKS, waiting: Waiting::Away, status: None, estimate: None, case: None,
-                last_seen, forecast, settings: &settings, now: 0.0, clock: 0.0, tell,
+                lang: Lang::ENGLISH,
+                looks: LOOKS,
+                waiting: Waiting::Away,
+                status: None,
+                estimate: None,
+                case: None,
+                last_seen,
+                forecast,
+                settings: &settings,
+                now: 0.0,
+                clock: 0.0,
+                tell,
             })
             .usage
         };

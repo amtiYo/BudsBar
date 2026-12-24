@@ -73,6 +73,7 @@ pub static TEXT: Text = Text {
     game_length: "Spieldauer",
     low_sound: "Ton bei niedrigem Akku",
     autostart: "Mit Windows starten",
+    auto_update: "Automatisch aktualisieren",
     hide_when_away: "Ohne Kopfhörer ausblenden",
     quit: "BudsBar beenden",
     copy_report: "Bericht kopieren",

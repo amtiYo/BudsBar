@@ -220,10 +220,10 @@ pub fn recognize(name: &str, class: u32, apple: Option<u16>) -> Option<Model> {
         return Some(pocket(form, hours, Channel::Apple));
     }
     // Phones are called "Galaxy" too, and half of the market is just "buds".
-    if let Some(model) = name.split_once("galaxy ").map(|(_, rest)| rest) {
-        if let Some(&(_, form, hours, channel)) = GALAXY.iter().find(|g| model.starts_with(g.0)) {
-            return Some(Model { form, case: CaseShape::Square, hours, channel });
-        }
+    if let Some((_, model)) = name.split_once("galaxy ")
+        && let Some(&(_, form, hours, channel)) = GALAXY.iter().find(|g| model.starts_with(g.0))
+    {
+        return Some(Model { form, case: CaseShape::Square, hours, channel });
     }
     if let Some(&(_, form, hours)) = OTHERS.iter().find(|o| name.contains(o.0)) {
         // Nothing but the tail tells "JBL TUNE130NC TWS" from on-ear headphones.

@@ -18,4 +18,5 @@ pub mod startup;
 pub mod status;
 pub mod theme;
 pub mod ui;
+pub mod update;
 pub mod view;

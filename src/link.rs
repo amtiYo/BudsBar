@@ -190,7 +190,11 @@ impl Session {
 
     /// Reads the channel while it is open. Returns whether at least one state has come through it.
     fn listen(
-        &mut self, socket: &Socket, outbox: &Outbox, source: Source, parse: &mut dyn FnMut(&[u8]) -> Option<Status>,
+        &mut self,
+        socket: &Socket,
+        outbox: &Outbox,
+        source: Source,
+        parse: &mut dyn FnMut(&[u8]) -> Option<Status>,
     ) -> bool {
         let mut heard = false;
         let mut buf = [0u8; 2048];
@@ -255,8 +259,7 @@ pub fn devices() -> Vec<Device> {
         fReturnConnected: true.into(),
         ..Default::default()
     };
-    let mut info =
-        BLUETOOTH_DEVICE_INFO { dwSize: size_of::<BLUETOOTH_DEVICE_INFO>() as u32, ..Default::default() };
+    let mut info = BLUETOOTH_DEVICE_INFO { dwSize: size_of::<BLUETOOTH_DEVICE_INFO>() as u32, ..Default::default() };
     let mut found = Vec::new();
     unsafe {
         let Ok(find) = BluetoothFindFirstDevice(&search, &mut info) else { return found };

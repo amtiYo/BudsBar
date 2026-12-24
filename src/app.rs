@@ -14,6 +14,7 @@ use crate::shell::{self, RadioEvent, RadioWatch, Taskbar};
 use crate::status::Status;
 use crate::theme::Theme;
 use crate::ui::{self, Action, Bar, Fit, Hit, Pointer, Press};
+use crate::update::{self, News, Updater};
 use crate::view::{self, Alarm, Level, Looks, View, Waiting};
 use crate::{sound, startup};
 use std::cell::RefCell;
@@ -35,11 +36,13 @@ pub const WM_OPEN: u32 = WM_APP + 1;
 const WM_LINK: u32 = WM_APP + 2;
 const WM_LAYOUT: u32 = WM_APP + 3;
 const WM_NEIGHBORS: u32 = WM_APP + 4;
+const WM_UPDATE: u32 = WM_APP + 5;
 
 const TIMER_FORECAST: usize = 1;
 const TIMER_AUTOCLOSE: usize = 2;
 const TIMER_NEIGHBORS: usize = 3;
 const TIMER_COPIED: usize = 4;
+const TIMER_UPDATE: usize = 5;
 /// With no minutes on the screen there is no hurry: the system may move the timer next to other wakeups.
 const RELAXED_MS: u32 = 45_000;
 const RELAXED_SLACK_MS: u32 = 15_000;
@@ -48,6 +51,9 @@ const NEIGHBORS_MS: u32 = 500;
 const AUTOCLOSE_MS: u32 = 7_000;
 /// How long the report button says "Copied".
 const COPIED_MS: u32 = 2_000;
+
+/// How often to look whether the new version may take over.
+const UPDATE_MS: u32 = 15_000;
 
 const OPEN_MS: f32 = 260.0;
 const CLOSE_MS: f32 = 140.0;
@@ -116,6 +122,10 @@ struct App {
     view: View,
     alarm: Alarm,
     autostart: bool,
+    /// None when somebody else brings the updates.
+    updater: Option<Updater>,
+    news: Option<News>,
+    restart: bool,
 
     taskbar: Option<Taskbar>,
     hook: Option<HWINEVENTHOOK>,
@@ -140,17 +150,29 @@ struct App {
     turn: Tween,
     /// The bars of the chart grow when it opens.
     bars: Tween,
-    toggles: [Tween; 3],
+    toggles: [Tween; 4],
     copied: bool,
     pointer: Pointer,
     captured: Option<Action>,
     hits: Vec<Hit>,
 }
 
-/// `source` runs in its own thread and sends the state of the headphones.
+/// How the program was closed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Exit {
+    Quit,
+    /// A new version is waiting to be started.
+    Restart,
+}
+
+/// `source` runs in its own thread and sends the state of the headphones. `updates` is None when the program
+/// must not replace itself.
 pub fn run(
-    source: impl FnOnce(Sender<Event>, Receiver<()>, Notify) + Send + 'static, store: Store,
-) -> Result<()> {
+    source: impl FnOnce(Sender<Event>, Receiver<()>, Notify) + Send + 'static,
+    store: Store,
+    updates: Option<update::Fetch>,
+) -> Result<Exit> {
+    let restart;
     unsafe {
         let instance: HINSTANCE = GetModuleHandleW(None)?.into();
         let cursor = LoadCursorW(None, IDC_ARROW)?;
@@ -169,12 +191,33 @@ pub fn run(
 
         // A normal but invisible window: a message-only one gets neither TaskbarCreated nor theme changes.
         let hub = CreateWindowExW(
-            WS_EX_TOOLWINDOW, HUB_CLASS, w!("BudsBar"), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance), None,
+            WS_EX_TOOLWINDOW,
+            HUB_CLASS,
+            w!("BudsBar"),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(instance),
+            None,
         )?;
         let flyout = CreateWindowExW(
             // Without a frame Windows paints dull gray instead of blurring. WM_NCCALCSIZE removes the frame itself.
-            WS_EX_TOOLWINDOW | WS_EX_TOPMOST, FLYOUT_CLASS, w!("BudsBar"), WS_POPUP | WS_THICKFRAME, 0, 0, 0, 0,
-            None, None, Some(instance), None,
+            WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+            FLYOUT_CLASS,
+            w!("BudsBar"),
+            WS_POPUP | WS_THICKFRAME,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(instance),
+            None,
         )?;
 
         let (event_tx, events) = channel();
@@ -198,8 +241,7 @@ pub fn run(
         startup::repair();
         let lang = store.settings.lang();
         // The chart can be opened without headphones too: it tells about the last ones.
-        let forecast =
-            store.latest().map_or_else(Forecast::default, |m| Forecast::new(m.hours, m.curves.clone()));
+        let forecast = store.latest().map_or_else(Forecast::default, |m| Forecast::new(m.hours, m.curves.clone()));
         let view = view::build(&view::Input {
             lang,
             looks: looks(None, &store),
@@ -216,6 +258,8 @@ pub fn run(
         });
         let on = |v: bool| Tween::at(v as u8 as f32);
         let autostart = startup::enabled();
+        let auto = store.settings.auto_update;
+        let updater = updates.and_then(|fetch| Updater::start(fetch, auto, move || post(WM_UPDATE)));
         let mut app = App {
             gfx: Gfx::new(lang)?,
             theme: Theme::current(),
@@ -225,7 +269,7 @@ pub fn run(
             events,
             wake,
             radio: RadioWatch::new(hub),
-            toggles: [on(store.settings.signal), on(autostart), on(store.settings.hide_when_away)],
+            toggles: [store.settings.signal, autostart, auto, store.settings.hide_when_away].map(on),
             store,
             forecast,
             countdown: Countdown::default(),
@@ -236,6 +280,9 @@ pub fn run(
             view,
             alarm: Alarm::default(),
             autostart,
+            updater,
+            news: None,
+            restart: false,
             taskbar: None,
             hook: None,
             neighbors,
@@ -264,9 +311,10 @@ pub fn run(
         app.refresh();
         APP.set(Some(app));
         pump();
+        restart = with(|app| app.restart) == Some(true);
         APP.set(None);
     }
-    Ok(())
+    Ok(if restart { Exit::Restart } else { Exit::Quit })
 }
 
 fn pump() {
@@ -445,16 +493,30 @@ impl App {
             // A child window hides, slides and gets covered together with the taskbar by itself.
             self.widget = CreateWindowExW(
                 WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
-                WIDGET_CLASS, w!("BudsBar"), WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 0, 0,
-                Some(bar.window), None, GetModuleHandleW(None).ok().map(Into::into), None,
+                WIDGET_CLASS,
+                w!("BudsBar"),
+                WS_CHILD | WS_CLIPSIBLINGS,
+                0,
+                0,
+                0,
+                0,
+                Some(bar.window),
+                None,
+                GetModuleHandleW(None).ok().map(Into::into),
+                None,
             )
             .ok();
             // Learn that the clock area has moved without polling it.
             let mut process = 0;
             let thread = GetWindowThreadProcessId(bar.tray, Some(&mut process));
             let hook = SetWinEventHook(
-                EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, None, Some(on_shell_moved), process,
-                thread, WINEVENT_OUTOFCONTEXT,
+                EVENT_OBJECT_LOCATIONCHANGE,
+                EVENT_OBJECT_LOCATIONCHANGE,
+                None,
+                Some(on_shell_moved),
+                process,
+                thread,
+                WINEVENT_OUTOFCONTEXT,
             );
             self.hook = (!hook.is_invalid()).then_some(hook);
         }
@@ -505,8 +567,7 @@ impl App {
         }
         let look = look(&bar);
         const FITS: [Fit; 3] = [Fit::Full, Fit::Percent, Fit::Icon];
-        let lengths =
-            FITS.map(|fit| (ui::widget_length(&self.gfx, &self.view, look, fit) * bar.scale).ceil() as i32);
+        let lengths = FITS.map(|fit| (ui::widget_length(&self.gfx, &self.view, look, fit) * bar.scale).ceil() as i32);
         let margin = (4.0 * bar.scale) as i32;
         let (fit, end) = neighbors::slot(&self.buttons, bar.tray_at, &lengths, margin);
         self.fit = FITS[fit];
@@ -619,8 +680,13 @@ impl App {
         let turn = self.turn.value();
         // Both pages slide the same way: a deeper one comes from the right and leaves to the right.
         let side = if self.page.depth() > self.before.depth() { 28.0 } else { -28.0 };
-        let [signal, autostart, hide] = self.toggles.map(|t| t.value());
-        let on = ui::Toggles { signal, autostart, hide };
+        let [signal, autostart, update, hide] = self.toggles.map(|t| t.value());
+        let on = ui::Toggles { signal, autostart, update: self.updater.is_some().then_some(update), hide };
+        let newer = match &self.news {
+            Some(News::Available(version)) => Some(version.as_str()),
+            _ => None,
+        };
+        let notes = ui::Notes { copied: self.copied, newer };
         let name = self.headset.as_ref().map_or("", |h| h.name.as_str());
         let mut hits = Vec::new();
         let theme = if self.backdrop { self.theme } else { self.theme.solid() };
@@ -629,7 +695,7 @@ impl App {
             let draw = |c: &mut Canvas, page| match (page, &self.view.usage) {
                 (Page::Usage, Some(usage)) => ui::usage_page(c, usage, &theme, self.pointer, self.bars.value()),
                 (Page::Main | Page::Usage, _) => ui::main_page(c, &self.view, &theme, name, self.pointer),
-                (Page::Settings, _) => ui::settings_page(c, settings, on, self.copied, &theme, self.pointer),
+                (Page::Settings, _) => ui::settings_page(c, settings, on, notes, &theme, self.pointer),
                 (Page::Languages, _) => ui::language_page(c, settings, &theme, self.pointer),
             };
             if turn < 1.0 {
@@ -703,6 +769,13 @@ impl App {
             Action::Shorter => s.match_minutes = (s.match_minutes - 5).max(*MATCH_RANGE.start()),
             Action::Longer => s.match_minutes = (s.match_minutes + 5).min(*MATCH_RANGE.end()),
             Action::Signal => s.signal = !s.signal,
+            Action::AutoUpdate => {
+                s.auto_update = !s.auto_update;
+                if let Some(updater) = &self.updater {
+                    updater.turn(s.auto_update);
+                }
+            }
+            Action::OpenReleases => return shell::open(update::RELEASES),
             Action::HideWhenAway => s.hide_when_away = !s.hide_when_away,
             Action::Language(language) => {
                 s.language = language;
@@ -711,7 +784,7 @@ impl App {
             }
         }
         let s = &self.store.settings;
-        for (tween, on) in self.toggles.iter_mut().zip([s.signal, self.autostart, s.hide_when_away]) {
+        for (tween, on) in self.toggles.iter_mut().zip([s.signal, self.autostart, s.auto_update, s.hide_when_away]) {
             tween.go(on as u8 as f32, HOVER_MS);
         }
         self.store.save();
@@ -760,6 +833,25 @@ impl App {
         self.pointer.focus = self.pointer.focus.map(|_| focus);
         self.pointer.hover = None;
         self.paint_flyout();
+    }
+
+    /// The new version is on the disk. It takes over when nobody will notice that the widget is gone for a moment.
+    fn take_over(&mut self) {
+        if let Some(news) = self.updater.as_ref().and_then(Updater::news) {
+            self.news = Some(news);
+            self.paint_flyout();
+        }
+        if self.news != Some(News::Installed) {
+            return;
+        }
+        // The signal about a low charge has just been given, a new start would repeat it.
+        let warned = self.view.level == Level::Low && self.view.worn;
+        if self.flyout_canvas.is_some() || warned || shell::fullscreen_app() {
+            unsafe { SetTimer(Some(self.hub), TIMER_UPDATE, UPDATE_MS, None) };
+        } else {
+            self.restart = true;
+            unsafe { PostQuitMessage(0) };
+        }
     }
 
     fn hit(&self, lparam: LPARAM) -> Option<Action> {
@@ -850,9 +942,7 @@ fn look(bar: &Taskbar) -> Bar {
 const WIDGET_CLASS: PCWSTR = w!("BudsBar.Widget");
 const FLYOUT_CLASS: PCWSTR = w!("BudsBar.Flyout");
 
-unsafe extern "system" fn on_shell_moved(
-    _: HWINEVENTHOOK, _: u32, window: HWND, object: i32, _: i32, _: u32, _: u32,
-) {
+unsafe extern "system" fn on_shell_moved(_: HWINEVENTHOOK, _: u32, window: HWND, object: i32, _: i32, _: u32, _: u32) {
     if object != OBJID_WINDOW.0 {
         return;
     }
@@ -869,6 +959,8 @@ unsafe extern "system" fn hub_proc(window: HWND, msg: u32, wparam: WPARAM, lpara
         WM_LAYOUT | WM_DISPLAYCHANGE | WM_DPICHANGED => app.moved(),
         WM_OPEN => app.show_flyout(Page::Main, wparam.0 == 0),
         WM_NEIGHBORS => app.neighbors_changed(),
+        WM_UPDATE => app.take_over(),
+        WM_TIMER if wparam.0 == TIMER_UPDATE => app.take_over(),
         WM_TIMER if wparam.0 == TIMER_FORECAST => app.refresh(),
         WM_TIMER if wparam.0 == TIMER_NEIGHBORS => app.ask_neighbors(),
         // Don't close the window under the mouse: someone is reading it.

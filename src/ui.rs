@@ -7,11 +7,13 @@ use crate::lang::{Lang, fill};
 use crate::models::Form;
 use crate::settings::{SecondLine, Settings};
 use crate::theme::Theme;
+use crate::update;
 use crate::view::{Gauge, Kind, Level, Part, Usage, View};
 
 /// The whole picture of the headphones: a pair or over-ear ones.
 fn headset(c: &mut Canvas, v: &View, t: &Theme, color: Color, at: (f32, f32), k: f32) {
-    let fills = v.buds.map(|(level, active)| Fill { level, color: if active { color } else { t.faint }, empty: t.faint });
+    let fills =
+        v.buds.map(|(level, active)| Fill { level, color: if active { color } else { t.faint }, empty: t.faint });
     icons::whole(c, v.form, at, k, fills);
 }
 
@@ -175,7 +177,9 @@ pub enum Action {
     Signal,
     PlaySignal,
     Autostart,
+    AutoUpdate,
     HideWhenAway,
+    OpenReleases,
     /// None follows Windows.
     Language(Option<Lang>),
     CopyReport,
@@ -265,9 +269,10 @@ impl Page<'_> {
         }
     }
 
-    fn header(&mut self, title: &str) {
+    /// Returns where the title ends.
+    fn header(&mut self, title: &str) -> f32 {
         self.icon_button(glyph::BACK, (MARGIN + 8.0, 28.0), Action::Back);
-        self.c.text(title, Font::text(15.0).bold(), MARGIN + 34.0, 28.0, Align::Left, self.t.text);
+        self.c.text(title, Font::text(15.0).bold(), MARGIN + 34.0, 28.0, Align::Left, self.t.text) + MARGIN + 34.0
     }
 
     fn footer(&mut self) {
@@ -302,7 +307,8 @@ pub fn main_page(c: &mut Canvas, v: &View, t: &Theme, name: &str, pointer: Point
     let column = (RIGHT - MARGIN) / v.parts.len().max(1) as f32;
     for (i, part) in v.parts.iter().enumerate() {
         // An earbud that is out is gray, as on the taskbar. Unless both are out with a low charge: then the color calls to charge.
-        let color = if part.idle && (v.worn || v.level == Level::Resting) { t.faint } else { t.level_fill(v.level, t.text) };
+        let color =
+            if part.idle && (v.worn || v.level == Level::Resting) { t.faint } else { t.level_fill(v.level, t.text) };
         item(p.c, t, v.form, part, color, MARGIN + column * (i as f32 + 0.5));
     }
     p.hits
@@ -443,19 +449,36 @@ pub fn usage_page(c: &mut Canvas, usage: &Usage, t: &Theme, pointer: Pointer, gr
 pub struct Toggles {
     pub signal: f32,
     pub autostart: f32,
+    /// None when somebody else brings the updates.
+    pub update: Option<f32>,
     pub hide: f32,
 }
 
-/// `copied`: the report has just got to the clipboard.
-pub fn settings_page(
-    c: &mut Canvas, s: &Settings, on: Toggles, copied: bool, t: &Theme, pointer: Pointer,
-) -> Vec<Hit> {
+/// What else the settings have to tell.
+#[derive(Clone, Copy, Default)]
+pub struct Notes<'a> {
+    /// The report has just got to the clipboard.
+    pub copied: bool,
+    /// A newer version that could not be installed by itself.
+    pub newer: Option<&'a str>,
+}
+
+pub fn settings_page(c: &mut Canvas, s: &Settings, on: Toggles, notes: Notes, t: &Theme, pointer: Pointer) -> Vec<Hit> {
     let lang = c.lang();
     let mut p = Page { c, t, pointer, hits: Vec::new() };
-    p.header(lang.settings);
+    let title = p.header(lang.settings);
+    let (version, ink) = match notes.newer {
+        Some(newer) => (format!("{} → {newer}", update::VERSION), t.accent),
+        None => (update::VERSION.into(), t.muted),
+    };
+    let width = p.c.measure(&version, CAPTION).ceil();
+    let x = title + 10.0;
+    p.button(Rect::new(x - 6.0, 17.0, width + 12.0, 24.0), Action::OpenReleases);
+    p.c.text(&version, CAPTION, x, 29.0, Align::Left, ink);
     p.icon_button(glyph::LANGUAGE, (RIGHT - 9.0, 28.0), Action::OpenLanguages);
 
-    let row = |i: usize| 70.0 + i as f32 * 38.0;
+    let (first, step) = if on.update.is_some() { (65.0, 33.0) } else { (70.0, 38.0) };
+    let row = |i: usize| first + i as f32 * step;
     let y = row(0);
     p.label(lang.second_line, y);
     let option = |name, line| (name, Action::SecondLine(line), s.second_line == line);
@@ -483,7 +506,12 @@ pub fn settings_page(
     p.label(lang.autostart, y);
     p.toggle(y, on.autostart, Action::Autostart);
 
-    let y = row(4);
+    if let Some(on) = on.update {
+        p.label(lang.auto_update, row(4));
+        p.toggle(row(4), on, Action::AutoUpdate);
+    }
+
+    let y = row(4 + on.update.is_some() as usize);
     p.label(lang.hide_when_away, y);
     p.toggle(y, on.hide, Action::HideWhenAway);
 
@@ -495,7 +523,12 @@ pub fn settings_page(
     };
     link(lang.quit, MARGIN, quit_width, Action::Quit);
     // The width doesn't depend on the label: the button doesn't jump when it changes.
-    link(if copied { lang.copied } else { lang.copy_report }, RIGHT - report_width, report_width, Action::CopyReport);
+    link(
+        if notes.copied { lang.copied } else { lang.copy_report },
+        RIGHT - report_width,
+        report_width,
+        Action::CopyReport,
+    );
     p.hits
 }
 
@@ -595,7 +628,9 @@ mod tests {
             check(lang.game_length, BODY, whole - 140.0);
             check(&fill(lang.minutes, [("m", "88")]), BODY, 62.0);
             check(lang.low_sound, BODY, whole - 88.0);
-            [lang.autostart, lang.hide_when_away].iter().for_each(|text| check(text, BODY, whole - 52.0));
+            [lang.autostart, lang.auto_update, lang.hide_when_away]
+                .iter()
+                .for_each(|text| check(text, BODY, whole - 52.0));
             check(lang.copied, CAPTION, gfx.width(lang.copy_report, CAPTION).ceil());
             check(lang.quit, CAPTION, whole - 28.0 - gfx.width(lang.copy_report, CAPTION));
             let column = (whole + 16.0) / 2.0 - 20.0;
