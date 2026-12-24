@@ -1,25 +1,28 @@
-//! Takes large pictures of the widget and the windows for the promo sheet `promo/sheet.html`.
+//! Takes large pictures of the widget and the windows for the promo sheets in `promo`.
 //!   cargo run --release --example promo -- <folder> [language]
+
+mod shared;
 
 use budsbar::forecast::Forecast;
 use budsbar::gfx::{Canvas, Color, Gfx};
+use budsbar::icons::{self, Fill};
 use budsbar::lang::Lang;
-use budsbar::models::recognize;
+use budsbar::models::{Form, recognize};
 use budsbar::settings::{SecondLine, Settings, parse_curve};
 use budsbar::status::{Placement, Status, Unit};
 use budsbar::theme::Theme;
 use budsbar::ui::{self, Bar, Fit, Pointer, Press};
 use budsbar::view::{self, Looks, View, Waiting};
+use shared::save;
 
 /// Twice as large as the pictures on the sheet, which itself is captured at double size.
 const WINDOW: f32 = 5.3;
 const CHART: f32 = 4.0;
 const WIDGET: f32 = 6.4;
-/// Background of the sheet and of the taskbar drawn on it. `sheet.html` has the same colors, only its `FIELD`
-/// is one step darker: Direct2D rounds down.
+const KIND: f32 = 34.0;
+/// Background of the sheets and of the taskbar drawn on them, the same as in the pages.
 const GROUND: u32 = 0x141414;
 const TASKBAR: u32 = 0x202020;
-const FIELD: u32 = 0xE4E4EA;
 const CLOCK: f32 = 21.0 * 60.0 + 40.0;
 
 fn main() -> windows::core::Result<()> {
@@ -60,6 +63,9 @@ fn main() -> windows::core::Result<()> {
     let mut c = window(WINDOW)?;
     c.paint(Color::hex(0x2B2B2B, 1.0), |c| drop(ui::main_page(c, &hero, &dark, MINE, Pointer::default())));
     save(&c, &dir, "window");
+    let home = show(MINE, pair(78, 80, worn), SecondLine::Matches);
+    c.paint(Color::hex(0x2B2B2B, 1.0), |c| drop(ui::main_page(c, &home, &dark, MINE, Pointer::default())));
+    save(&c, &dir, "home");
     let mut c = window(CHART)?;
     let usage = hero.usage.as_ref().unwrap();
     c.paint(Color::hex(0xF7F7F7, 1.0), |c| drop(ui::usage_page(c, usage, &light, Pointer::default(), 1.0)));
@@ -74,6 +80,7 @@ fn main() -> windows::core::Result<()> {
         Ok(())
     };
     widget("taskbar", &hero, &dark, TASKBAR, Fit::Full, WINDOW)?;
+    widget("home-bar", &home, &dark, TASKBAR, Fit::Full, WINDOW)?;
     let states = [
         ("full", pair(97, 98, worn), SecondLine::Matches),
         ("time", pair(64, 66, worn), SecondLine::Time),
@@ -84,26 +91,14 @@ fn main() -> windows::core::Result<()> {
     for (name, status, line) in states {
         widget(name, &show(MINE, status, line), &dark, GROUND, Fit::Full, WIDGET)?;
     }
-    for (name, model) in [("bean", MINE), ("stem", "AirPods Pro"), ("over", "WH-1000XM5")] {
-        let status = if name == "over" { Status::whole(100) } else { pair(100, 100, worn) };
-        widget(name, &show(model, status, SecondLine::Matches), &light, FIELD, Fit::Icon, 6.0)?;
+    let ink = Color::hex(0x1B1B1B, 1.0);
+    for (name, form) in [("bean", Form::Bean), ("stem", Form::Stem), ("over", Form::OverEar)] {
+        let (w, h) = (icons::whole_width(form) + 1.0, icons::HEIGHT + 1.0);
+        let mut c = Canvas::new(&gfx, (w * KIND).ceil() as i32, (h * KIND).ceil() as i32, KIND)?;
+        c.paint(Color(0.0, 0.0, 0.0, 0.0), |c| {
+            icons::whole(c, form, (0.5, 0.5), 1.0, [Fill { level: 1.0, color: ink, empty: ink }; 2]);
+        });
+        save(&c, &dir, name);
     }
     Ok(())
-}
-
-/// A 32-bit BMP: a header and raw pixels, no codec needed.
-fn save(c: &Canvas, dir: &str, name: &str) {
-    let pixels = c.pixels();
-    let mut out = Vec::from(*b"BM");
-    out.extend((54 + pixels.len() as u32).to_le_bytes());
-    out.extend([0u8; 4]);
-    out.extend(54u32.to_le_bytes());
-    out.extend(40u32.to_le_bytes());
-    out.extend(c.width.to_le_bytes());
-    out.extend((-c.height).to_le_bytes());
-    out.extend(1u16.to_le_bytes());
-    out.extend(32u16.to_le_bytes());
-    out.extend([0u8; 24]);
-    out.extend(pixels);
-    std::fs::write(std::path::Path::new(dir).join(format!("{name}.bmp")), out).unwrap();
 }

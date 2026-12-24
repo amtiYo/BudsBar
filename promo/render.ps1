@@ -1,24 +1,28 @@
-﻿# Builds the promo sheet: takes pictures from the program and captures sheet.html in Edge.
+﻿# Builds the promo sheets: takes pictures from the program and captures the pages in Edge.
+#   ./promo/render.ps1              all sheets
+#   ./promo/render.ps1 -Langs en    only these languages
+param([string[]]$Langs = @('en', 'ru', 'uk'))
 $ErrorActionPreference = 'Stop'
 $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
-$shots = Join-Path ([IO.Path]::GetTempPath()) "budsbar-promo-$PID"
-[void](New-Item -ItemType Directory $shots, "$shots\edge")
-Add-Type -AssemblyName System.Drawing
-Push-Location "$PSScriptRoot\.."
+$profiles = Join-Path ([IO.Path]::GetTempPath()) "budsbar-promo-$PID"
+
+function Save-Page($page, $width, $height, $scale, $file) {
+    $url = ([Uri]"$PSScriptRoot\$($page.Split('?')[0])").AbsoluteUri + $page.Substring($page.IndexOf('.html') + 5)
+    Start-Process $edge -PassThru -ArgumentList '--headless', '--hide-scrollbars', "--force-device-scale-factor=$scale",
+        "--window-size=$width,$height", "--user-data-dir=`"$profiles\$([guid]::NewGuid())`"", "--screenshot=`"$file`"", "`"$url`""
+}
+
+Push-Location $PSScriptRoot
 try {
-    cargo run --release --quiet --example promo -- $shots
-    if ($LASTEXITCODE) { throw 'No pictures were taken' }
-    Get-ChildItem "$shots\*.bmp" | ForEach-Object {
-        $image = [Drawing.Image]::FromFile($_.FullName)
-        $image.Save("$PSScriptRoot\img\$($_.BaseName).png", [Drawing.Imaging.ImageFormat]::Png)
-        $image.Dispose()
+    foreach ($lang in $Langs) {
+        cargo run --quiet --example promo -- "img/$lang" $lang
+        if ($LASTEXITCODE) { throw 'No pictures were taken' }
+        [void](New-Item -ItemType Directory -Force $lang)
+        1..5 | ForEach-Object { Save-Page "sheets.html?sheet=$_&lang=$lang" 1920 1080 2 "$PSScriptRoot\$lang\$_.png" } | Wait-Process
     }
-    $page = ([Uri]"$PSScriptRoot\sheet.html").AbsoluteUri
-    $height = 2276
-    Start-Process $edge -Wait -ArgumentList '--headless', '--hide-scrollbars', '--force-device-scale-factor=2',
-        "--window-size=1600,$height", "--user-data-dir=`"$shots\edge`"", "--screenshot=`"$PSScriptRoot\BudsBar.png`"", $page
+    if ('ru' -in $Langs) { Save-Page 'sheet.html' 1600 2276 2 "$PSScriptRoot\BudsBar.png" | Wait-Process }
 }
 finally {
     Pop-Location
-    Remove-Item $shots -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item $profiles -Recurse -Force -ErrorAction SilentlyContinue
 }

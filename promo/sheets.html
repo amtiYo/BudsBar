@@ -1,0 +1,141 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>BudsBar</title>
+<!-- Sheets 16:9 for posts and the Microsoft Store: sheets.html?sheet=1&lang=en.
+     The pictures come from examples/promo.rs, render.ps1 puts everything together. -->
+<style>
+  :root { --ground: #141414; --taskbar: #202020; --field: #E3E3E9; --ink: #fff; --margin: 112px; }
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1920px; height: 1080px; overflow: hidden; background: var(--ground); color: var(--ink);
+    font: 400 34px/1.42 "Segoe UI Variable Text", "Segoe UI", sans-serif; }
+  body.light { background: var(--field); color: #1b1b1b; }
+  h1 { font: 600 92px/1.06 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -.03em; text-wrap: balance; }
+  h2 { font: 600 44px/1.2 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -.015em; }
+  img { display: block; }
+  section { display: none; position: relative; width: 1920px; height: 1080px; padding: 104px var(--margin); }
+  h1 + p { margin-top: 36px; }
+
+  /* The corner of a screen: the window stands above the widget. */
+  .screen { padding-top: 176px; }
+  .screen > div { width: 760px; }
+  .screen .window { position: absolute; right: 48px; bottom: 148px; width: 848px; border-radius: 20px; outline: 2px solid #3a3a3a; }
+  .bar { position: absolute; inset: auto 0 0; height: 124px; background: var(--taskbar); display: flex; align-items: center;
+    justify-content: flex-end; gap: 44px; padding-right: 48px; }
+  .bar img { height: 124px; }
+  .bar time { font-size: 30px; line-height: 1.35; text-align: right; }
+
+  .size dl { margin-top: 56px; display: grid; grid-template-columns: max-content 1fr; grid-auto-rows: 248px; column-gap: 80px; align-items: baseline; }
+  .size dt { font: 600 212px/1.12 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -.04em; white-space: nowrap; }
+  .size dd { margin: 0; font-size: 44px; line-height: 1.35; white-space: nowrap; }
+
+  .states ul { list-style: none; padding: 0; margin-top: 52px; display: grid; grid-template-columns: 560px 1fr; row-gap: 14px; align-items: center; }
+  .states li { display: contents; }
+  .states img { height: 144px; margin-left: -28px; }
+  .states p { font-size: 38px; }
+
+  .chart { padding-top: 0; padding-bottom: 0; }
+  .chart > div { width: 700px; height: 1080px; display: flex; flex-direction: column; justify-content: center; }
+  .chart .window { position: absolute; right: var(--margin); top: 139px; width: 920px; border-radius: 22px; outline: 2px solid #d2d2d9; }
+  .chart h1 { font-size: 84px; }
+
+  .kinds { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 88px; margin-top: 108px; }
+  .kinds img { height: 240px; }
+  .kinds h2 { margin-top: 64px; }
+  .kinds p { margin-top: 14px; font-size: 34px; }
+  .note { position: absolute; left: var(--margin); bottom: 96px; font-size: 34px; }
+</style>
+<body>
+<section class="screen">
+  <div><h1 data-t="taskbar"></h1><p data-t="taskbar_text"></p></div>
+  <img class="window" data-img="home">
+  <div class="bar" style="width:auto"><img data-img="home-bar"><time>21:40<br>25.12.2026</time></div>
+</section>
+<section class="size">
+  <h1 data-t="size"></h1>
+  <dl><dt data-t="disk"></dt><dd data-t="disk_text"></dd><dt data-t="memory"></dt><dd data-t="memory_text"></dd>
+      <dt data-t="cpu"></dt><dd data-t="cpu_text"></dd></dl>
+</section>
+<section class="states">
+  <h1 data-t="states"></h1>
+  <ul><li><img data-img="full"><p data-t="full"></p></li><li><img data-img="time"><p data-t="time"></p></li>
+      <li><img data-img="last"><p data-t="last"></p></li><li><img data-img="low"><p data-t="low"></p></li>
+      <li><img data-img="charging"><p data-t="charging"></p></li></ul>
+</section>
+<section class="chart" data-light>
+  <div><h1 data-t="chart"></h1><p data-t="chart_text"></p></div>
+  <img class="window" data-img="usage">
+</section>
+<section data-light>
+  <h1 data-t="kinds"></h1>
+  <div class="kinds">
+    <div><img data-img="bean"><h2>Galaxy Buds</h2><p data-t="galaxy"></p></div>
+    <div><img data-img="stem"><h2 data-t="apple_name"></h2><p data-t="apple"></p></div>
+    <div><img data-img="over"><h2 data-t="other_name"></h2><p data-t="other"></p></div>
+  </div>
+  <p class="note" data-t="tested"></p>
+</section>
+<script>
+const TEXT = {
+  en: {
+    taskbar: "Headphone battery on the taskbar",
+    taskbar_text: "BudsBar for Windows 11. Click the widget to see how many games are left, how much time, and the charge of each earbud and the case.",
+    size: "How much BudsBar takes",
+    disk: "0.8 MB", disk_text: "on the disk. One file, nothing to install.",
+    memory: "4 MB", memory_text: "of memory while it runs.",
+    cpu: "0.02%", cpu_text: "of one processor core while it waits.",
+    states: "What the widget shows",
+    full: "Charge and how many games it is enough for.", time: "Or the time left. The second line can also be turned off.",
+    last: "Yellow: the last game.", low: "Red: not enough even for one. A quiet sound plays once.", charging: "Green: charging in the case.",
+    chart: "Battery chart",
+    chart_text: "How many minutes every ten percent lasts, for the left and the right earbud. The time left is counted from this data. When the charge goes faster than usual today, the forecast follows.",
+    kinds: "Which headphones work",
+    galaxy: "All models since 2019. Left, right and case, to one percent.",
+    apple_name: "AirPods and Beats", apple: "AirPods, AirPods Pro, AirPods Max, Beats Solo3 and Fit Pro, in steps of 10%.",
+    other_name: "Others with Bluetooth", other: "Left, right and case with Google Fast Pair, one percentage from Windows without it.",
+    tested: "Tested on real Galaxy Buds2 Pro. The rest follow the descriptions of their protocols.",
+  },
+  ru: {
+    taskbar: "Заряд наушников на\u00A0панели задач",
+    taskbar_text: "BudsBar для Windows 11. По клику видно, на сколько игр хватит заряда, сколько осталось времени и сколько процентов в каждом наушнике и в кейсе.",
+    size: "Сколько занимает BudsBar",
+    disk: "0,8 МБ", disk_text: "на диске. Один файл, устанавливать не надо.",
+    memory: "4 МБ", memory_text: "памяти во время работы.",
+    cpu: "0,02%", cpu_text: "одного ядра процессора в ожидании.",
+    states: "Что показывает виджет",
+    full: "Заряд и на сколько игр его хватит.", time: "Или оставшееся время. Вторую строку можно убрать совсем.",
+    last: "Жёлтый: осталась одна игра.", low: "Красный: не хватит и на одну. Один раз звучит тихий сигнал.", charging: "Зелёный: заряжаются в кейсе.",
+    chart: "График расхода",
+    chart_text: "Сколько минут держится каждый десяток процентов, у левого и правого отдельно. По этим данным считается оставшееся время. Если сегодня заряд уходит быстрее обычного, прогноз подстраивается.",
+    kinds: "Какие наушники подходят",
+    galaxy: "Все модели с 2019 года. Левый, правый и кейс с точностью до процента.",
+    apple_name: "AirPods и Beats", apple: "AirPods, AirPods Pro, AirPods Max, Beats Solo3 и Fit Pro, шагами по 10%.",
+    other_name: "Другие с Bluetooth", other: "С Google Fast Pair видно левый, правый и кейс, без него один общий процент от Windows.",
+    tested: "На живых наушниках проверены Galaxy Buds2 Pro, остальные сверены с описанием протоколов.",
+  },
+  uk: {
+    taskbar: "Заряд навушників на\u00A0панелі завдань",
+    taskbar_text: "BudsBar для Windows 11. Після кліку видно, на скільки ігор вистачить заряду, скільки лишилося часу та скільки відсотків у кожному навушнику й у кейсі.",
+    size: "Скільки займає BudsBar",
+    disk: "0,8 МБ", disk_text: "на диску. Один файл, встановлювати не треба.",
+    memory: "4 МБ", memory_text: "пам’яті під час роботи.",
+    cpu: "0,02%", cpu_text: "одного ядра процесора в очікуванні.",
+    states: "Що показує віджет",
+    full: "Заряд і на скільки ігор його вистачить.", time: "Або час, що лишився. Другий рядок можна прибрати зовсім.",
+    last: "Жовтий: лишилася одна гра.", low: "Червоний: не вистачить і на одну. Один раз лунає тихий сигнал.", charging: "Зелений: заряджаються в кейсі.",
+    chart: "Графік витрати",
+    chart_text: "Скільки хвилин тримається кожен десяток відсотків, у лівого й правого окремо. За цими даними рахується час, що лишився. Якщо сьогодні заряд іде швидше, ніж зазвичай, прогноз підлаштовується.",
+    kinds: "Які навушники підходять",
+    galaxy: "Усі моделі з 2019 року. Лівий, правий і кейс із точністю до відсотка.",
+    apple_name: "AirPods і Beats", apple: "AirPods, AirPods Pro, AirPods Max, Beats Solo3 та Fit Pro, кроками по 10%.",
+    other_name: "Інші з Bluetooth", other: "З Google Fast Pair видно лівий, правий і кейс, без нього один спільний відсоток від Windows.",
+    tested: "На живих навушниках перевірено Galaxy Buds2 Pro, решту звірено з описом протоколів.",
+  },
+};
+const query = new URLSearchParams(location.search), lang = query.get("lang") ?? "en";
+document.documentElement.lang = lang;
+const sheet = document.querySelectorAll("section")[(query.get("sheet") ?? 1) - 1];
+sheet.style.display = "block";
+document.body.classList.toggle("light", "light" in sheet.dataset);
+for (const e of document.querySelectorAll("[data-t]")) e.textContent = TEXT[lang][e.dataset.t];
+for (const e of sheet.querySelectorAll("[data-img]")) e.src = `img/${lang}/${e.dataset.img}.png`;
+</script>

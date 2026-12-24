@@ -1,6 +1,8 @@
 //! Draws every state of the interface into files, to check the design without live windows.
 //!   cargo run --example snapshot -- <folder> [language]
 
+mod shared;
+
 use budsbar::forecast::Forecast;
 use budsbar::gfx::{Canvas, Color, Gfx};
 use budsbar::lang::Lang;
@@ -11,7 +13,7 @@ use budsbar::theme::Theme;
 use budsbar::ui::{Bar, Fit, Press};
 use budsbar::view::{Looks, Waiting};
 use budsbar::{shell, ui, view};
-use std::path::Path;
+use shared::save;
 
 fn main() -> windows::core::Result<()> {
     let dir = std::env::args().nth(1).unwrap_or(".".into());
@@ -181,21 +183,4 @@ fn main() -> windows::core::Result<()> {
 fn flyout(gfx: &Gfx) -> windows::core::Result<Canvas> {
     let scale = 1.5;
     Canvas::new(gfx, (ui::FLYOUT.0 * scale) as i32, (ui::FLYOUT.1 * scale) as i32, scale)
-}
-
-/// A 32-bit BMP: a header and raw pixels, no codec needed.
-fn save(c: &Canvas, dir: &str, name: &str) {
-    let pixels = c.pixels();
-    let mut out = Vec::from(*b"BM");
-    out.extend((54 + pixels.len() as u32).to_le_bytes());
-    out.extend([0u8; 4]);
-    out.extend(54u32.to_le_bytes());
-    out.extend(40u32.to_le_bytes());
-    out.extend(c.width.to_le_bytes());
-    out.extend((-c.height).to_le_bytes());
-    out.extend(1u16.to_le_bytes());
-    out.extend(32u16.to_le_bytes());
-    out.extend([0u8; 24]);
-    out.extend(pixels);
-    std::fs::write(Path::new(dir).join(format!("{name}.bmp")), out).unwrap();
 }
