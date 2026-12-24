@@ -1,7 +1,8 @@
 //! Pictures of headphones and cases. Each is made of ovals and rounded blocks in a cell 18 units high.
 
-use crate::gfx::{Canvas, Color, Piece, Rect};
+use crate::gfx::{Canvas, Color, Rect};
 use crate::models::{CaseShape, Form};
+use crate::raster::Piece;
 
 const fn oval(x: f32, y: f32, w: f32, h: f32) -> Piece {
     Piece::oval(x, y, w, h)
@@ -57,14 +58,14 @@ fn draw(
     mirror: Option<f32>,
     f: Fill,
 ) {
-    let (Ok(outline), Ok(lit)) = (c.gfx().shape(outline), c.gfx().shape(lit)) else { return };
-    let (x, y, w, h) = outline.bounds();
-    c.shape(&outline, at, k, mirror, f.empty);
+    let area = c.gfx().bounds(outline);
+    c.shape(outline, at, k, mirror, f.empty);
     if f.level > 0.0 {
         // Less than two pixels can't be seen on a rounded bottom.
-        let filled = (h * k * f.level).max(2.5);
-        let clip = Rect::new(at.0 + x * k - 2.0, at.1 + (y + h) * k - filled, (x + w) * k + 4.0, filled + 1.0);
-        c.clipped(clip, |c| c.shape(&lit, at, k, mirror, f.color));
+        let filled = ((area.bottom - area.top) * k * f.level).max(2.5);
+        let clip =
+            Rect::new(at.0 + area.left * k - 2.0, at.1 + area.bottom * k - filled, area.right * k + 4.0, filled + 1.0);
+        c.clipped(clip, |c| c.shape(lit, at, k, mirror, f.color));
     }
 }
 

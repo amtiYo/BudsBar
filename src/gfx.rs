@@ -1,21 +1,17 @@
-//! The canvas: Direct2D without a graphics card on top of a plain bitmap.
-//!
-//! Software mode is a deliberate choice. The windows are small and change once in a couple of minutes,
-//! while Direct3D would keep the whole graphics driver in memory.
+//! The canvas: a plain bitmap in memory. Shapes come from `raster`, letters from DirectWrite.
 
 use crate::lang::Lang;
+use crate::raster::{self, Area, Piece};
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::rc::Rc;
-use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT, SIZE};
-use windows::Win32::Graphics::Direct2D::Common::*;
-use windows::Win32::Graphics::Direct2D::*;
+use std::sync::{Arc, Mutex};
+use windows::Win32::Foundation::{COLORREF, HWND, POINT, SIZE};
 use windows::Win32::Graphics::DirectWrite::*;
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow};
-use windows::core::{HSTRING, PCWSTR, Result, w};
-use windows_numerics::{Matrix3x2, Vector2};
+use windows::core::{BOOL, HSTRING, IUnknown, Interface, PCWSTR, Ref, Result, implement, w};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Color(pub f32, pub f32, pub f32, pub f32);
@@ -94,64 +90,42 @@ pub enum Align {
     Right,
 }
 
-/// A rounded rectangle, a capsule or an oval, turned around its middle.
-#[derive(Clone, Copy)]
-pub struct Piece {
-    center: (f32, f32),
+/// A drawn line of text: how much ink every pixel gets. Positions are in pixels from the top left corner.
+struct Ink {
+    left: i32,
+    top: i32,
+    width: usize,
+    alpha: Vec<u8>,
+}
+
+struct Line {
     size: (f32, f32),
-    radius: (f32, f32),
-    /// Degrees clockwise.
-    turn: f32,
-    cut: bool,
+    ink: Vec<Ink>,
 }
 
-impl Piece {
-    pub const fn oval(x: f32, y: f32, w: f32, h: f32) -> Self {
-        Self { center: (x, y), size: (w, h), radius: (w, h), turn: 0.0, cut: false }
-    }
-
-    pub const fn block(x: f32, y: f32, w: f32, h: f32, radius: f32) -> Self {
-        Self { center: (x, y), size: (w, h), radius: (radius, radius), turn: 0.0, cut: false }
-    }
-
-    pub const fn turn(self, turn: f32) -> Self {
-        Self { turn, ..self }
-    }
-
-    pub const fn cut(self) -> Self {
-        Self { cut: true, ..self }
-    }
-}
-
-#[derive(Clone)]
-pub struct Shape(ID2D1PathGeometry);
-
-impl Shape {
-    /// Top left corner, width and height.
-    pub fn bounds(&self) -> (f32, f32, f32, f32) {
-        let r = unsafe { self.0.GetBounds(None) }.unwrap_or_default();
-        (r.left, r.top, r.right - r.left, r.bottom - r.top)
-    }
-}
+/// Text, family, size, weight and scale.
+type Key = (String, usize, u32, i32, u32);
 
 #[derive(Clone)]
 pub struct Gfx {
-    d2d: ID2D1Factory,
-    dwrite: IDWriteFactory,
+    dwrite: IDWriteFactory3,
+    params: IDWriteRenderingParams,
+    /// How much DirectWrite is asked to thicken light text, set by the ClearType tuner.
+    contrast: f32,
     /// The same character is drawn differently in Chinese, Japanese and Korean, so fonts have to know the language.
     pub lang: Lang,
-    shapes: Rc<RefCell<Vec<(*const Piece, Shape)>>>,
+    /// Lines that are on the screen now: an animation needs them on every frame.
+    lines: Rc<RefCell<BTreeMap<Key, Rc<Line>>>>,
+    bounds: Rc<RefCell<Vec<(*const Piece, Area)>>>,
 }
 
 impl Gfx {
     pub fn new(lang: Lang) -> Result<Self> {
         unsafe {
-            Ok(Self {
-                lang,
-                d2d: D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?,
-                dwrite: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?,
-                shapes: Rc::default(),
-            })
+            let dwrite: IDWriteFactory3 = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+            let params = dwrite.CreateRenderingParams()?;
+            let contrast = params.cast::<IDWriteRenderingParams1>()?.GetGrayscaleEnhancedContrast();
+            Ok(Self { dwrite, params, contrast, lang, lines: Rc::default(), bounds: Rc::default() })
         }
     }
 
@@ -172,47 +146,42 @@ impl Gfx {
         }
     }
 
-    /// A finished shape. Built once: an animation needs it on every frame.
-    pub fn shape(&self, pieces: &'static [Piece]) -> Result<Shape> {
-        let key = pieces.as_ptr();
-        if let Some((_, shape)) = self.shapes.borrow().iter().find(|(k, _)| *k == key) {
-            return Ok(shape.clone());
+    fn line(&self, text: &str, font: Font, scale: f32) -> Result<Rc<Line>> {
+        let key = (text.to_owned(), font.family.0 as usize, font.size.to_bits(), font.weight, scale.to_bits());
+        if let Some(line) = self.lines.borrow().get(&key) {
+            return Ok(line.clone());
         }
-        let shape = self.assemble(pieces)?;
-        self.shapes.borrow_mut().push((key, shape.clone()));
-        Ok(shape)
+        let layout = self.layout(text, font)?;
+        let ink = Arc::default();
+        let (dwrite, params) = (self.dwrite.clone(), self.params.clone());
+        let pen: IDWriteTextRenderer = Pen { dwrite, params, scale, ink: Arc::clone(&ink) }.into();
+        unsafe { layout.Draw(None, &pen, 0.0, 0.0)? };
+        let line = Rc::new(Line { size: size_of_layout(&layout), ink: std::mem::take(&mut ink.lock().unwrap()) });
+        self.lines.borrow_mut().insert(key, line.clone());
+        Ok(line)
     }
 
-    /// Puts the pieces together in order: adds each one or cuts it out of what is already there.
-    fn assemble(&self, pieces: &[Piece]) -> Result<Shape> {
-        unsafe {
-            let mut whole = self.d2d.CreatePathGeometry()?;
-            let sink = whole.Open()?;
-            sink.Close()?;
-            for p in pieces {
-                let (w, h) = (p.size.0 / 2.0, p.size.1 / 2.0);
-                let (rx, ry) = (p.radius.0.min(w), p.radius.1.min(h));
-                let rect = D2D_RECT_F { left: -w, top: -h, right: w, bottom: h };
-                let flat =
-                    self.d2d.CreateRoundedRectangleGeometry(&D2D1_ROUNDED_RECT { rect, radiusX: rx, radiusY: ry })?;
-                let (sin, cos) = p.turn.to_radians().sin_cos();
-                let place = Matrix3x2 { m11: cos, m12: sin, m21: -sin, m22: cos, m31: p.center.0, m32: p.center.1 };
-                let mode = if p.cut { D2D1_COMBINE_MODE_EXCLUDE } else { D2D1_COMBINE_MODE_UNION };
-                let next = self.d2d.CreatePathGeometry()?;
-                let sink = next.Open()?;
-                whole.CombineWithGeometry(&flat, mode, Some(&place), 0.005, &sink)?;
-                sink.Close()?;
-                whole = next;
-            }
-            Ok(Shape(whole))
+    /// Lets go of lines that are no longer needed.
+    pub fn forget(&self) {
+        self.lines.borrow_mut().clear();
+    }
+
+    /// What the pieces take together.
+    pub fn bounds(&self, pieces: &'static [Piece]) -> Area {
+        let key = pieces.as_ptr();
+        if let Some((_, area)) = self.bounds.borrow().iter().find(|(k, _)| *k == key) {
+            return *area;
         }
+        let area = raster::bounds(pieces);
+        self.bounds.borrow_mut().push((key, area));
+        area
     }
 
     pub fn has_font(&self, font: Font) -> bool {
         unsafe {
             let mut fonts = None;
             let (mut index, mut found) = (0, false.into());
-            let _ = self.dwrite.GetSystemFontCollection(&mut fonts, false);
+            let _ = IDWriteFactory::GetSystemFontCollection(&self.dwrite, &mut fonts, false);
             fonts.is_some_and(|f| f.FindFamilyName(font.family, &mut index, &mut found).is_ok()) && found.as_bool()
         }
     }
@@ -228,20 +197,147 @@ fn size_of_layout(layout: &IDWriteTextLayout) -> (f32, f32) {
     (m.widthIncludingTrailingWhitespace, m.height)
 }
 
+/// DirectWrite chooses glyphs and their places, the pen turns them into ink.
+#[implement(IDWriteTextRenderer)]
+struct Pen {
+    dwrite: IDWriteFactory3,
+    params: IDWriteRenderingParams,
+    scale: f32,
+    ink: Arc<Mutex<Vec<Ink>>>,
+}
+
+impl IDWritePixelSnapping_Impl for Pen_Impl {
+    fn IsPixelSnappingDisabled(&self, _: *const c_void) -> Result<BOOL> {
+        Ok(false.into())
+    }
+
+    fn GetCurrentTransform(&self, _: *const c_void, transform: *mut DWRITE_MATRIX) -> Result<()> {
+        unsafe { *transform = DWRITE_MATRIX { m11: 1.0, m22: 1.0, ..Default::default() } };
+        Ok(())
+    }
+
+    fn GetPixelsPerDip(&self, _: *const c_void) -> Result<f32> {
+        Ok(self.scale)
+    }
+}
+
+impl IDWriteTextRenderer_Impl for Pen_Impl {
+    fn DrawGlyphRun(
+        &self,
+        _: *const c_void,
+        x: f32,
+        y: f32,
+        measuring: DWRITE_MEASURING_MODE,
+        run: *const DWRITE_GLYPH_RUN,
+        _: *const DWRITE_GLYPH_RUN_DESCRIPTION,
+        _: Ref<IUnknown>,
+    ) -> Result<()> {
+        unsafe {
+            let run = &*run;
+            let Some(face) = run.fontFace.as_ref() else { return Ok(()) };
+            let (mut mode, mut fit) = (DWRITE_RENDERING_MODE1_NATURAL_SYMMETRIC, DWRITE_GRID_FIT_MODE_DEFAULT);
+            let _ = face.cast::<IDWriteFontFace3>()?.GetRecommendedRenderingMode(
+                run.fontEmSize,
+                96.0 * self.scale,
+                96.0 * self.scale,
+                None,
+                run.isSideways.as_bool(),
+                DWRITE_OUTLINE_THRESHOLD_ANTIALIASED,
+                measuring,
+                &self.params,
+                &mut mode,
+                &mut fit,
+            );
+            // Modes for large letters are made for outlines or save on quality.
+            if mode.0 > DWRITE_RENDERING_MODE1_NATURAL_SYMMETRIC.0 {
+                mode = DWRITE_RENDERING_MODE1_NATURAL_SYMMETRIC;
+            }
+            let transform = DWRITE_MATRIX { m11: self.scale, m22: self.scale, ..Default::default() };
+            let analysis = self.dwrite.CreateGlyphRunAnalysis(
+                run,
+                Some(&transform),
+                mode,
+                measuring,
+                fit,
+                DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE,
+                x,
+                y,
+            )?;
+            let area = analysis.GetAlphaTextureBounds(DWRITE_TEXTURE_ALIASED_1x1)?;
+            let (width, height) = ((area.right - area.left).max(0) as usize, (area.bottom - area.top).max(0) as usize);
+            if width * height > 0 {
+                let mut alpha = vec![0; width * height];
+                analysis.CreateAlphaTexture(DWRITE_TEXTURE_ALIASED_1x1, &area, &mut alpha)?;
+                self.ink.lock().unwrap().push(Ink { left: area.left, top: area.top, width, alpha });
+            }
+        }
+        Ok(())
+    }
+
+    fn DrawUnderline(
+        &self,
+        _: *const c_void,
+        _: f32,
+        _: f32,
+        _: *const DWRITE_UNDERLINE,
+        _: Ref<IUnknown>,
+    ) -> Result<()> {
+        Ok(())
+    }
+
+    fn DrawStrikethrough(
+        &self,
+        _: *const c_void,
+        _: f32,
+        _: f32,
+        _: *const DWRITE_STRIKETHROUGH,
+        _: Ref<IUnknown>,
+    ) -> Result<()> {
+        Ok(())
+    }
+
+    fn DrawInlineObject(
+        &self,
+        _: *const c_void,
+        _: f32,
+        _: f32,
+        _: Ref<IDWriteInlineObject>,
+        _: BOOL,
+        _: BOOL,
+        _: Ref<IUnknown>,
+    ) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// How much of the color a pixel with this much ink gets, for all 256 amounts of ink.
+/// Plain coverage makes light letters look too thin and dark ones too heavy. The numbers are fitted to what
+/// Direct2D draws in five shades of gray, so that text looks the same as in the rest of Windows.
+fn ink_curve(color: Color, contrast: f32) -> [f32; 256] {
+    const G: [f32; 4] = [0.0992, -0.8738, 1.4849, -0.3352];
+    let luma = 0.30 * color.0 + 0.59 * color.1 + 0.11 * color.2;
+    let k = contrast * (3.0 - 4.0 * luma).clamp(0.0, 1.0);
+    let light = 0.25 * color.0 + 0.5 * color.1 + 0.25 * color.2;
+    std::array::from_fn(|i| {
+        let a = i as f32 / 255.0;
+        let a = a * (k + 1.0) / (a * k + 1.0);
+        (a + a * (1.0 - a) * ((G[0] * light + G[1]) * a + (G[2] * light + G[3]))).clamp(0.0, 1.0)
+    })
+}
+
 pub struct Canvas {
     gfx: Gfx,
     dc: HDC,
     bitmap: HBITMAP,
     previous: HGDIOBJ,
     bits: *mut u8,
-    target: ID2D1DCRenderTarget,
-    brush: ID2D1SolidColorBrush,
     pub width: i32,
     pub height: i32,
     pub scale: f32,
     /// Common opacity and shift for transitions between pages.
     pub opacity: f32,
     pub shift: f32,
+    clip: Area,
 }
 
 impl Canvas {
@@ -263,32 +359,18 @@ impl Canvas {
             let bitmap = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0)?;
             let dc = CreateCompatibleDC(None);
             let previous = SelectObject(dc, bitmap.into());
-            let target = gfx.d2d.CreateDCRenderTarget(&D2D1_RENDER_TARGET_PROPERTIES {
-                r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
-                pixelFormat: D2D1_PIXEL_FORMAT {
-                    format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                    alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-                },
-                ..Default::default()
-            })?;
-            target.SetDpi(96.0 * scale, 96.0 * scale);
-            // ClearType leaves a colored fringe on a transparent background, and the taskbar uses grayscale too.
-            target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            let black = D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
-            let brush = target.CreateSolidColorBrush(&black, None)?;
             Ok(Self {
                 gfx: gfx.clone(),
                 dc,
                 bitmap,
                 previous,
                 bits: bits as *mut u8,
-                target,
-                brush,
                 width,
                 height,
                 scale,
                 opacity: 1.0,
                 shift: 0.0,
+                clip: Area { left: 0.0, top: 0.0, right: width as f32, bottom: height as f32 },
             })
         }
     }
@@ -298,18 +380,16 @@ impl Canvas {
     }
 
     pub fn paint(&mut self, background: Color, draw: impl FnOnce(&mut Self)) {
-        let area = RECT { left: 0, top: 0, right: self.width, bottom: self.height };
-        unsafe {
-            if self.target.BindDC(self.dc, &area).is_err() {
-                return;
-            }
-            self.target.BeginDraw();
-            self.target.Clear(Some(&d2d_color(background)));
-            (self.opacity, self.shift) = (1.0, 0.0);
-            draw(self);
-            let _ = self.target.EndDraw(None, None);
-            let _ = GdiFlush();
-        }
+        let _ = unsafe { GdiFlush() };
+        let Color(r, g, b, a) = background;
+        let pixel = [b * a, g * a, r * a, a].map(byte);
+        self.bytes().as_chunks_mut::<4>().0.fill(pixel);
+        (self.opacity, self.shift) = (1.0, 0.0);
+        draw(self);
+    }
+
+    fn bytes(&mut self) -> &mut [u8] {
+        unsafe { std::slice::from_raw_parts_mut(self.bits, (self.width * self.height * 4) as usize) }
     }
 
     /// Aligns a coordinate to pixels to keep edges sharp.
@@ -317,47 +397,52 @@ impl Canvas {
         (v * self.scale).round() / self.scale
     }
 
-    fn brush(&self, color: Color) -> &ID2D1SolidColorBrush {
-        unsafe { self.brush.SetColor(&d2d_color(color.fade(self.opacity))) };
-        &self.brush
-    }
-
-    fn rect(&self, r: Rect) -> D2D_RECT_F {
-        let x = r.x + self.shift;
-        D2D_RECT_F { left: x, top: r.y, right: x + r.w, bottom: r.y + r.h }
-    }
-
-    pub fn fill(&self, r: Rect, radius: f32, color: Color) {
-        let shape = D2D1_ROUNDED_RECT { rect: self.rect(r), radiusX: radius, radiusY: radius };
-        unsafe { self.target.FillRoundedRectangle(&shape, self.brush(color)) };
-    }
-
-    /// Draws a shape with its top left corner at `x`, `y` and a unit equal to `k`.
-    /// `mirror` flips it within the width `mirror`.
-    pub fn shape(&self, shape: &Shape, (x, y): (f32, f32), k: f32, mirror: Option<f32>, color: Color) {
-        let x = x + self.shift;
-        let place = match mirror {
-            None => Matrix3x2 { m11: k, m12: 0.0, m21: 0.0, m22: k, m31: x, m32: y },
-            Some(w) => Matrix3x2 { m11: -k, m12: 0.0, m21: 0.0, m22: k, m31: x + w * k, m32: y },
-        };
-        unsafe {
-            self.target.SetTransform(&place);
-            self.target.FillGeometry(&shape.0, self.brush(color), None);
-            self.target.SetTransform(&Matrix3x2::identity());
+    fn draw(&mut self, pieces: impl Iterator<Item = Piece>, color: Color) {
+        let Color(r, g, b, a) = color.fade(self.opacity);
+        if a <= 0.0 {
+            return;
         }
+        let ink = [b * a, g * a, r * a, a].map(|v| v * 255.0);
+        let (clip, stride) = (self.clip, self.width as usize);
+        let pixels = self.bytes().as_chunks_mut::<4>().0;
+        raster::cover(pieces, clip, |y, x, row| {
+            let start = y as usize * stride + x as usize;
+            for (pixel, &share) in pixels[start..].iter_mut().zip(row) {
+                blend(pixel, &ink, a, share);
+            }
+        });
     }
 
-    pub fn stroke(&self, r: Rect, radius: f32, thickness: f32, color: Color) {
-        let inner = r.inflate(-thickness / 2.0);
-        let radius = radius - thickness / 2.0;
-        let shape = D2D1_ROUNDED_RECT { rect: self.rect(inner), radiusX: radius, radiusY: radius };
-        unsafe { self.target.DrawRoundedRectangle(&shape, self.brush(color), thickness, None) };
+    fn block(&self, r: Rect, radius: f32) -> Piece {
+        let x = r.x + self.shift + r.w / 2.0;
+        Piece::block(x, r.y + r.h / 2.0, r.w, r.h, radius).place((0.0, 0.0), self.scale, None)
     }
 
+    pub fn fill(&mut self, r: Rect, radius: f32, color: Color) {
+        self.draw([self.block(r, radius)].into_iter(), color);
+    }
+
+    /// Draws pieces with their top left corner at `x`, `y` and a unit equal to `k`.
+    /// `mirror` flips them within the width `mirror`.
+    pub fn shape(&mut self, pieces: &[Piece], (x, y): (f32, f32), k: f32, mirror: Option<f32>, color: Color) {
+        let (at, k) = (((x + self.shift) * self.scale, y * self.scale), k * self.scale);
+        self.draw(pieces.iter().map(|p| p.place(at, k, mirror)), color);
+    }
+
+    pub fn stroke(&mut self, r: Rect, radius: f32, thickness: f32, color: Color) {
+        let inner = self.block(r.inflate(-thickness), radius - thickness).cut();
+        self.draw([self.block(r, radius), inner].into_iter(), color);
+    }
+
+    /// Clips shapes, but not text.
     pub fn clipped(&mut self, clip: Rect, draw: impl FnOnce(&mut Self)) {
-        unsafe { self.target.PushAxisAlignedClip(&self.rect(clip), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) };
+        let before = self.clip;
+        let x = clip.x + self.shift;
+        let area = Area { left: x, top: clip.y, right: x + clip.w, bottom: clip.y + clip.h };
+        let [left, top, right, bottom] = [area.left, area.top, area.right, area.bottom].map(|v| v * self.scale);
+        self.clip = Area { left, top, right, bottom }.within(before);
         draw(self);
-        unsafe { self.target.PopAxisAlignedClip() };
+        self.clip = before;
     }
 
     pub fn gfx(&self) -> &Gfx {
@@ -369,17 +454,34 @@ impl Canvas {
     }
 
     /// `y` is the vertical middle of the line. Returns the width of the text.
-    pub fn text(&self, text: &str, font: Font, x: f32, y: f32, align: Align, color: Color) -> f32 {
-        let Ok(layout) = self.gfx.layout(text, font) else { return 0.0 };
-        let (w, h) = size_of_layout(&layout);
+    pub fn text(&mut self, text: &str, font: Font, x: f32, y: f32, align: Align, color: Color) -> f32 {
+        let Ok(line) = self.gfx.line(text, font, self.scale) else { return 0.0 };
+        let (w, h) = line.size;
         let left = match align {
             Align::Left => x,
             Align::Center => x - w / 2.0,
             Align::Right => x - w,
         };
-        let origin = Vector2 { x: self.snap(left) + self.shift, y: self.snap(y - h / 2.0) };
-        unsafe {
-            self.target.DrawTextLayout(origin, &layout, self.brush(color), D2D1_DRAW_TEXT_OPTIONS_NONE);
+        let pixel = |v: f32| (v * self.scale).round() as i32;
+        let (left, top) = (pixel(left) + pixel(self.shift), pixel(y - h / 2.0));
+        let curve = ink_curve(color, self.gfx.contrast);
+        let Color(r, g, b, a) = color.fade(self.opacity);
+        let paint = [b * a, g * a, r * a, a].map(|v| v * 255.0);
+        let (width, height) = (self.width, self.height);
+        let pixels = self.bytes().as_chunks_mut::<4>().0;
+        for ink in &line.ink {
+            for (row, alpha) in ink.alpha.chunks(ink.width).enumerate() {
+                let y = top + ink.top + row as i32;
+                if !(0..height).contains(&y) {
+                    continue;
+                }
+                for (i, &alpha) in alpha.iter().enumerate().filter(|(_, alpha)| **alpha > 0) {
+                    let x = left + ink.left + i as i32;
+                    if (0..width).contains(&x) {
+                        blend(&mut pixels[(y * width + x) as usize], &paint, a, curve[alpha as usize]);
+                    }
+                }
+            }
         }
         w
     }
@@ -428,6 +530,14 @@ impl Drop for Canvas {
     }
 }
 
-fn d2d_color(c: Color) -> D2D1_COLOR_F {
-    D2D1_COLOR_F { r: c.0, g: c.1, b: c.2, a: c.3 }
+fn byte(v: f32) -> u8 {
+    (v * 255.0 + 0.5) as u8
+}
+
+/// `ink` is multiplied by its own opacity `a` already, `share` is how much of the pixel it covers.
+fn blend(pixel: &mut [u8; 4], ink: &[f32; 4], a: f32, share: f32) {
+    let rest = 1.0 - a * share;
+    for (v, ink) in pixel.iter_mut().zip(ink) {
+        *v = (*v as f32 * rest + ink * share + 0.5) as u8;
+    }
 }

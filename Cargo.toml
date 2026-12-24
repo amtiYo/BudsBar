@@ -14,7 +14,7 @@ name = "BudsBar"
 path = "src/main.rs"
 
 [dependencies]
-windows-numerics = "0.101"
+windows-core = "0.101"
 
 [dependencies.windows]
 version = "0.101"
@@ -30,11 +30,8 @@ features = [
     "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_Devices_Properties",
     "Win32_Foundation",
-    "Win32_Graphics_Direct2D",
-    "Win32_Graphics_Direct2D_Common",
     "Win32_Graphics_DirectWrite",
     "Win32_Graphics_Dwm",
-    "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
     "Win32_Globalization",
     "Win32_Media_Audio",
@@ -61,7 +58,7 @@ features = [
 
 [dev-dependencies.windows]
 version = "0.101"
-features = ["Win32_System_ProcessStatus", "Win32_System_StationsAndDesktops"]
+features = ["Win32_System_StationsAndDesktops"]
 
 [profile.release]
 opt-level = "s"

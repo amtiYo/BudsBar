@@ -151,10 +151,20 @@ struct App {
     /// The bars of the chart grow when it opens.
     bars: Tween,
     toggles: [Tween; 4],
+    /// What moved in the last frame.
+    moving: Moving,
     copied: bool,
     pointer: Pointer,
     captured: Option<Action>,
     hits: Vec<Hit>,
+}
+
+/// Which animations are running.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Moving {
+    window: bool,
+    page: bool,
+    widget: bool,
 }
 
 /// How the program was closed.
@@ -301,6 +311,7 @@ pub fn run(
             before: Page::Main,
             turn: Tween::at(1.0),
             bars: Tween::at(0.0),
+            moving: Moving::default(),
             copied: false,
             pointer: Pointer::default(),
             captured: None,
@@ -468,6 +479,7 @@ impl App {
         }
         if view != self.view || self.widget_canvas.is_none() {
             self.view = view;
+            self.gfx.forget();
             self.layout_widget();
             self.paint_flyout();
         } else {
@@ -655,6 +667,7 @@ impl App {
     fn close_flyout(&mut self) {
         self.open.go(0.0, CLOSE_MS);
         let _ = unsafe { KillTimer(Some(self.hub), TIMER_AUTOCLOSE) };
+        self.paint_widget();
         if !self.open.running() {
             self.frame();
         }
@@ -716,25 +729,39 @@ impl App {
     // ------------------------------------------------------------ animation
 
     fn animating(&self) -> bool {
-        self.open.running()
-            || self.turn.running()
-            || self.bars.running()
-            || self.widget_hover.running()
-            || self.toggles.iter().any(Tween::running)
+        self.moving != Moving::default()
+            || self.moving() != Moving::default()
             || (self.open.target() == 0.0 && self.flyout_canvas.is_some())
     }
 
+    fn moving(&self) -> Moving {
+        Moving {
+            window: self.open.running(),
+            page: self.turn.running() || self.bars.running() || self.toggles.iter().any(Tween::running),
+            widget: self.widget_hover.running(),
+        }
+    }
+
+    /// Touches only what moves. What has just stopped gets one more frame, to end up exactly in its place.
     fn frame(&mut self) {
+        let now = self.moving();
+        let before = std::mem::replace(&mut self.moving, now);
+        if self.open.target() == 0.0 && !now.window && self.flyout_canvas.is_some() {
+            let _ = unsafe { ShowWindow(self.flyout, SW_HIDE) };
+            self.flyout_canvas = None;
+            self.gfx.forget();
+        }
         if self.flyout_canvas.is_some() {
-            if self.open.target() == 0.0 && !self.open.running() {
-                let _ = unsafe { ShowWindow(self.flyout, SW_HIDE) };
-                self.flyout_canvas = None;
-            } else {
+            if now.window || before.window {
                 self.place_flyout();
+            }
+            if now.page || before.page {
                 self.paint_flyout();
             }
         }
-        self.paint_widget();
+        if now.widget || before.widget {
+            self.paint_widget();
+        }
     }
 
     // ------------------------------------------------------------ actions

@@ -227,7 +227,7 @@ impl Page<'_> {
         self.c.text(icon, GLYPH, x, y, Align::Center, self.t.text);
     }
 
-    fn label(&self, text: &str, y: f32) {
+    fn label(&mut self, text: &str, y: f32) {
         self.c.text(text, BODY, MARGIN, y, Align::Left, self.t.text);
     }
 

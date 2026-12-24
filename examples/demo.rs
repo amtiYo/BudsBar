@@ -5,16 +5,23 @@
 //!
 //! After the name go the percentages of the left and the right one, or a single common one. Then the state: worn, out,
 //! case, away or silent. The last number: the charge drops by one percent every that many seconds.
+//!
+//! To see an update, put a path to a newer exe into BUDSBAR_DEMO_UPDATE: in 15 seconds the demo replaces itself with it.
 
-use budsbar::app;
+use budsbar::app::{self, Exit};
 use budsbar::link::{Event, Headset, Source};
 use budsbar::models::recognize;
 use budsbar::settings::Store;
 use budsbar::status::{Placement, Status, Unit};
+use budsbar::update;
 use std::time::Duration;
 
 fn main() -> windows::core::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--version") {
+        return Ok(());
+    }
+    let newer = std::env::var("BUDSBAR_DEMO_UPDATE").ok().map(|path| update::pretend("99.0.0", path.into()));
     let name = args.first().cloned().unwrap_or("Galaxy Buds2 Pro".into());
     let mut rest = args.into_iter().skip(1).peekable();
     let number = |rest: &mut std::iter::Peekable<_>| {
@@ -28,7 +35,7 @@ fn main() -> windows::core::Result<()> {
     let headset = Headset::new(1, name, model);
     let store = Store::at(std::env::current_exe().unwrap().with_file_name("demo.ini"));
 
-    app::run(
+    let exit = app::run(
         move |events, wake, notify| {
             loop {
                 let placement = match state.as_str() {
@@ -59,7 +66,12 @@ fn main() -> windows::core::Result<()> {
             }
         },
         store,
-        None,
-    )
-    .map(drop)
+        newer,
+    )?;
+    if exit == Exit::Restart {
+        // Otherwise the new demo would find the same update again.
+        unsafe { std::env::remove_var("BUDSBAR_DEMO_UPDATE") };
+        update::restart();
+    }
+    Ok(())
 }

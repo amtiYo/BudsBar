@@ -103,6 +103,21 @@ pub fn restart() {
     }
 }
 
+/// A server with a single release, for the demo and for tests.
+pub fn pretend(version: &str, file: PathBuf) -> Fetch {
+    let url = format!("{DOWNLOADS}v{version}/{FILE}");
+    let tag = format!("v{version}");
+    Box::new(move |asked| {
+        let bytes = std::fs::read(&file)?;
+        if asked == url {
+            return Ok(bytes);
+        }
+        let digest = sha256(&bytes);
+        let asset = format!(r#"{{"name":"{FILE}","browser_download_url":"{url}","digest":"sha256:{digest}"}}"#);
+        Ok(format!(r#"{{"tag_name":"{tag}","assets":[{asset}]}}"#).into_bytes())
+    })
+}
+
 fn check(fetch: &Fetch, exe: &Path) -> Result<Option<News>> {
     let answer = String::from_utf8(fetch(LATEST)?).map_err(Error::other)?;
     let release = Release::parse(&answer).ok_or_else(|| Error::other("not a release of BudsBar"))?;
@@ -279,18 +294,6 @@ mod tests {
         assert!(version("v0.10.0") > version("0.9.9"));
     }
 
-    /// Serves one release and counts what has been asked for.
-    fn server(tag: &'static str, file: Vec<u8>, hash: String) -> Fetch {
-        Box::new(move |url| {
-            let path = format!("{DOWNLOADS}{tag}/{FILE}");
-            match url {
-                LATEST => Ok(answer(tag, &path).replace(HASH, &hash).into_bytes()),
-                url if url == path => Ok(file.clone()),
-                url => Err(Error::other(url.to_string())),
-            }
-        })
-    }
-
     #[test]
     fn replaces_the_exe_and_never_loses_it() {
         let folder = std::env::temp_dir().join(format!("budsbar-{}-update", std::process::id()));
@@ -298,17 +301,21 @@ mod tests {
         let exe = folder.join(FILE);
         std::fs::write(&exe, "old").unwrap();
         let now = || std::fs::read(&exe).unwrap();
-        // Any program that takes `--version` and exits well will do as the new version.
+        // Cargo takes `--version` and exits well, that is all the update asks from a new exe.
         let good = std::fs::read(std::env::var_os("CARGO").expect("tests run under cargo")).unwrap();
 
-        let same: &'static str = concat!("v", env!("CARGO_PKG_VERSION"));
-        assert_eq!(check(&server(same, good.clone(), sha256(&good)), &exe).unwrap(), None);
-        assert!(check(&server("v99.0.0", good.clone(), sha256(b"other")), &exe).is_err(), "a wrong hash");
-        let broken = check(&server("v99.0.0", b"not an exe".to_vec(), sha256(b"not an exe")), &exe).unwrap();
+        let (cargo, junk) = (std::env::var_os("CARGO").unwrap(), folder.join("junk"));
+        std::fs::write(&junk, "not an exe").unwrap();
+        assert_eq!(check(&pretend(VERSION, cargo.clone().into()), &exe).unwrap(), None);
+        let broken = check(&pretend("99.0.0", junk.clone()), &exe).unwrap();
         assert_eq!(broken, Some(News::Available("99.0.0".into())));
+        let honest = pretend("99.0.0", junk.clone());
+        let damaged: Fetch = Box::new(move |url| honest(url).map(|b| if url == LATEST { b } else { b"cut".to_vec() }));
+        assert!(check(&damaged, &exe).is_err(), "a wrong hash");
         assert_eq!(now(), b"old");
+        std::fs::remove_file(junk).unwrap();
 
-        assert_eq!(check(&server("v99.0.0", good.clone(), sha256(&good)), &exe).unwrap(), Some(News::Installed));
+        assert_eq!(check(&pretend("99.0.0", cargo.into()), &exe).unwrap(), Some(News::Installed));
         assert!(now() == good && exe.with_extension("old").exists());
         clean(&exe);
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1, "nothing but the exe is left");
@@ -322,5 +329,7 @@ mod tests {
         assert!(String::from_utf8(answer).unwrap().contains("\"tag_name\""));
         let error = download("https://api.github.com/repos/megatocha/no-such-repository/releases/latest").unwrap_err();
         assert_eq!(error.to_string(), "the server answered 404");
+        // Downloads come from another host, so redirects have to work.
+        download("https://github.com/xanderfrangos/twinkle-tray/releases/latest").unwrap();
     }
 }
