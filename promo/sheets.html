@@ -6,13 +6,13 @@
 <style>
   :root { --ground: #141414; --taskbar: #202020; --field: #E3E3E9; --ink: #fff; --margin: 112px; }
   * { box-sizing: border-box; margin: 0; }
-  body { width: 1920px; height: 1080px; overflow: hidden; background: var(--ground); color: var(--ink);
+  body { width: 1920px; height: 100vh; overflow: hidden; background: var(--ground); color: var(--ink);
     font: 400 34px/1.42 "Segoe UI Variable Text", "Segoe UI", sans-serif; }
   body.light { background: var(--field); color: #1b1b1b; }
   h1 { font: 600 92px/1.06 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -.03em; text-wrap: balance; }
   h2 { font: 600 44px/1.2 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -.015em; }
   img { display: block; }
-  section { display: none; position: relative; width: 1920px; height: 1080px; padding: 104px var(--margin); }
+  section { display: none; position: relative; width: 1920px; height: 100vh; padding: 104px var(--margin); }
   h1 + p { margin-top: 36px; }
 
   /* The corner of a screen: the window stands above the widget. */
@@ -34,7 +34,7 @@
   .states p { font-size: 38px; }
 
   .chart { padding-top: 0; padding-bottom: 0; }
-  .chart > div { width: 700px; height: 1080px; display: flex; flex-direction: column; justify-content: center; }
+  .chart > div { width: 700px; height: 100vh; display: flex; flex-direction: column; justify-content: center; }
   .chart .window { position: absolute; right: var(--margin); top: 139px; width: 920px; border-radius: 22px; outline: 2px solid #d2d2d9; }
   .chart h1 { font-size: 84px; }
 

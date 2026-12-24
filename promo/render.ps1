@@ -20,6 +20,8 @@ try {
         [void](New-Item -ItemType Directory -Force $lang)
         1..5 | ForEach-Object { Save-Page "sheets.html?sheet=$_&lang=$lang" 1920 1080 2 "$PSScriptRoot\$lang\$_.png" } | Wait-Process
     }
+    # What a link to the repository looks like in messengers: Settings, Social preview.
+    if ('en' -in $Langs) { Save-Page 'sheets.html?sheet=1&lang=en' 1920 960 0.6667 "$PSScriptRoot\..\docs\images\social.png" | Wait-Process }
     if ('ru' -in $Langs) { Save-Page 'sheet.html' 1600 2276 2 "$PSScriptRoot\BudsBar.png" | Wait-Process }
 }
 finally {

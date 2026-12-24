@@ -1,0 +1,26 @@
+name: Something is wrong
+description: The widget, the window, the settings or an update misbehaves
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens and what you expected
+      description: A screenshot helps. English, Russian and Ukrainian are fine.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: >
+        Settings, "Copy report", paste here. It has no Bluetooth addresses, but the names of your devices are there.
+        Change them if they contain your name.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to repeat it
+      description: If you know.

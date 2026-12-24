@@ -1,0 +1,15 @@
+name: Idea
+description: What is missing
+labels: [enhancement]
+body:
+  - type: textarea
+    id: when
+    attributes:
+      label: When do you need it
+      description: The situation, not the solution. English, Russian and Ukrainian are fine.
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How it could look

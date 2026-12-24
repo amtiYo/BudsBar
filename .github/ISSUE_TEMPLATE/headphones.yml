@@ -1,0 +1,39 @@
+name: My headphones
+description: Tell whether your model works, and what is wrong if it doesn't
+title: "Headphones: "
+labels: [headphones]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      placeholder: Galaxy Buds3 Pro
+    validations:
+      required: true
+  - type: dropdown
+    id: state
+    attributes:
+      label: How it works
+      options:
+        - Everything is right
+        - The charge is wrong or doesn't change
+        - The charge is not shown
+        - The shape or the name is wrong
+        - Left and right are mixed up
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: >
+        Settings, "Copy report", paste here. It has no Bluetooth addresses, but the names of your devices are there.
+        Change them if they contain your name.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: real
+    attributes:
+      label: What the phone app shows at the same moment
+      description: "For example: left 80, right 75, case 40."

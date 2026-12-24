@@ -1,0 +1,53 @@
+# BudsBar for coding agents
+
+A widget with the headphone battery on the Windows 11 taskbar. Rust 2024 and the Windows API, one exe, no installer.
+
+## Commands
+
+```powershell
+cargo fmt
+cargo clippy --all-targets          # must print no warnings
+cargo test --lib                    # a second or two; tests marked `ignored` need Bluetooth or the network
+cargo run --example snapshot -- <folder> [en|ru|...]    # every state of the interface as PNG files
+cargo run --example demo -- "Galaxy Buds2 Pro" 82 81 worn   # the real program with fake headphones
+./build.ps1                         # tests and dist\BudsBar.exe
+```
+
+The toolchain comes from `rust-toolchain.toml` by itself. Visual Studio and the Windows SDK are not needed.
+
+## Where things are
+
+| File | What it does |
+| --- | --- |
+| `src/app.rs` | Windows, the message loop, input, when to draw |
+| `src/view.rs` | Turns the state into what is shown: texts, colors, the bar. No Windows API |
+| `src/ui.rs` | Lays out and draws the widget and the pages |
+| `src/gfx.rs`, `src/raster.rs` | Canvas, text through DirectWrite, shapes row by row |
+| `src/icons.rs` | Shapes of the headphones and the case |
+| `src/forecast.rs` | Learns the drain and tells the time left. No Windows API |
+| `src/link.rs` | Finds the headphones and chooses where to read the charge from |
+| `src/sources/` | Samsung, Apple, Fast Pair and Windows: each only parses its own data |
+| `src/models.rs` | Names of models, their shape and battery life |
+| `src/lang/` | Texts, one file per language |
+| `src/settings.rs` | `%APPDATA%\BudsBar\BudsBar.ini` |
+| `src/update.rs` | Updates from GitHub Releases |
+| `src/shell.rs`, `src/neighbors.rs` | The taskbar and the room left on it |
+
+## Rules
+
+- **Stay light.** The exe is under 1 MB, the process takes about 4 MB of its own memory and no processor time while nothing changes. No new dependencies, no timers that poll, no redrawing of what hasn't changed. If a change adds memory or size, write how much in the pull request.
+- **Never send anything to the headphones** and never add network requests. The only ones are in `update.rs`, and [PRIVACY.md](PRIVACY.md) promises that.
+- **Texts live only in `src/lang`.** A new line goes into every language file: the compiler finds the missing ones, and `every_language_fits` checks that they fit. Say in the pull request which translations a machine made.
+- **Keep logic apart from Windows.** What can be tested without a window goes to `view.rs`, `forecast.rs`, `raster.rs` or a source, with a test next to it.
+- **Look at what you changed.** After any change in the interface run `snapshot` and open the pictures: light, dark and high contrast, and a long language such as German.
+- **Don't guess protocols.** A new offset or message needs a source or a recorded frame. Without real headphones write "not tested on a real pair".
+- **No personal data** in tests, logs and issues: no Bluetooth addresses, no serial numbers, no device names with people's names, no paths with a user name.
+- Comments explain why, not what. English, short sentences. No `unwrap` on anything that comes from outside: the program must survive garbage from the radio and a broken settings file.
+- One change per pull request. A commit starts with a verb: `Add`, `Fix`, `Draw`. If users will notice it, add a line to `CHANGELOG.md` under "Unreleased".
+- Don't change the version, don't make tags or releases: maintainers do that.
+
+## Before you say it is done
+
+1. `cargo fmt`, `cargo clippy --all-targets` and `cargo test --lib` are clean.
+2. The pictures or the demo show what you meant.
+3. You told what you did not check.

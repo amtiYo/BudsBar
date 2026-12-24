@@ -1,51 +1,128 @@
-# BudsBar
+<p align="center"><img src="assets/logo.png" width="96" alt=""></p>
 
-Показывает на панели задач Windows 11, сколько процентов осталось в наушниках и на сколько игр их хватит.
+<h1 align="center">BudsBar</h1>
 
-## Как пользоваться
+<p align="center">Headphone battery on the Windows 11 taskbar: percent, time and how many games it is enough for.</p>
 
-- Левый клик по виджету открывает окно с прогнозом и зарядом каждого наушника, правый сразу ведёт в настройки.
-- Значок графика внизу окна показывает, за сколько минут уходит каждый десяток процентов у левого и правого наушника. Наведи на столбик, чтобы увидеть точное время и расход в час. Пустой столбик значит, что данных для него пока мало.
-- Если виджет скрыт, повторный запуск `BudsBar.exe` откроет окно.
-- Когда заряда не хватает и на одну игру, программа подаёт тихий сигнал. В полноэкранной игре окно при этом не появляется.
-- Если что-то не так, нажми «Скопировать отчёт» в настройках и пришли текст автору. Там версия, название наушников, откуда взят заряд и как стоит панель. Адресов Bluetooth в нём нет, сам он никуда не отправляется.
+<p align="center">
+  <a href="https://github.com/megatocha/BudsBar/releases/latest"><img src="https://img.shields.io/github/v/release/megatocha/BudsBar?label=version&color=2f6f4f" alt="Latest version"></a>
+  <a href="https://github.com/megatocha/BudsBar/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/megatocha/BudsBar/ci.yml?branch=main&label=checks" alt="Checks"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2f6f4f" alt="MIT license"></a>
+</p>
 
-Настройки и выученный расход лежат в `%APPDATA%\BudsBar\BudsBar.ini`. Там же после сбоя появляется `crash.txt`, его текст попадает в отчёт. Рядом с exe программа ничего не создаёт.
+<p align="center"><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a></p>
 
-## Какие наушники подходят
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/en/hero-dark.png">
+    <img src="docs/images/en/hero-light.png" width="660" alt="The widget on the taskbar and the window above it: 80%, enough for 6 games">
+  </picture>
+</p>
 
-| Наушники | Что видно | Откуда |
+<h3 align="center"><a href="https://github.com/megatocha/BudsBar/releases/latest/download/BudsBar.exe">Download BudsBar.exe</a></h3>
+
+<table align="center">
+  <tr>
+    <td align="center" width="25%"><h3>0.8 MB</h3>one file,<br>nothing to install</td>
+    <td align="center" width="25%"><h3>4 MB</h3>of memory<br>while it runs</td>
+    <td align="center" width="25%"><h3>0.02%</h3>of one processor core<br>while it waits</td>
+    <td align="center" width="25%"><h3>0</h3>accounts, ads<br>and telemetry</td>
+  </tr>
+</table>
+
+<sub>Measured on Windows 11 24H2 with version 0.4.0: private memory of the process and its processor time. How it stays small is described [below](#why-it-is-small).</sub>
+
+## What it shows
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/en/states-dark.png">
+    <img src="docs/images/en/states-light.png" alt="Six states of the widget: full, time left, over-ear headphones, the last game, charge now, charging">
+  </picture>
+</p>
+
+- The widget stands on the taskbar next to the clock. A left click opens the window, a right click opens the settings.
+- The window has the time left, the charge of both earbuds and the case, and a bar where every part is one game. You set the length of a game yourself.
+- When the charge is not enough for one more game, the widget turns red and a quiet sound plays once. Nothing pops up over a full-screen game.
+- The chart shows how many minutes every ten percent lasts, for the left and the right earbud separately. A worn battery loses its last percents several times faster, and here it is visible.
+- 13 languages, light, dark and high-contrast themes, any scale, taskbar at any edge of the screen.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/en/windows-dark.png">
+    <img src="docs/images/en/windows-light.png" alt="The battery chart, the window with one game left, the settings">
+  </picture>
+</p>
+
+## Which headphones work
+
+| Headphones | What is visible | Where from |
 | --- | --- | --- |
-| Galaxy Buds, все модели с 2019 года | Левый, правый и кейс с точностью до процента | Канал Samsung |
-| AirPods, AirPods Max, Beats Solo3 и Fit Pro | Левый, правый и кейс шагами по 10% | Объявления в эфире |
-| Модели с Google Fast Pair: часть Pixel Buds, Sony, JBL, Nothing, OnePlus, Soundcore и других | Левый, правый и кейс | Открытый протокол Google |
-| Остальные с Bluetooth и микрофоном | Один общий процент | Windows |
+| Galaxy Buds, every model since 2019 | Left, right and case, to one percent | Samsung's own channel |
+| AirPods, AirPods Pro, AirPods Max, Beats Solo3, Beats Fit Pro | Left, right and case, in steps of 10% | Their Bluetooth advertisements |
+| Models with Google Fast Pair: some of Pixel Buds, Sony, JBL, Nothing, OnePlus, Soundcore and others | Left, right and case | Google's open protocol |
+| Others with Bluetooth and a microphone | One percentage for everything | Windows |
 
-Модель определяется по названию, а незнакомые наушники по типу Bluetooth-устройства. От модели зависят рисунок и первый прогноз, дальше время считается по настоящему расходу. У каждых наушников своя память.
+So far only Galaxy Buds2 Pro have been tested on a real pair. The rest follow the descriptions of their protocols. If you have another model, [tell how it went](https://github.com/megatocha/BudsBar/issues/new?template=headphones.yml), both when it works and when it doesn't.
 
-На живых наушниках проверены только Galaxy Buds2 Pro. Остальные модели Samsung сверены с записанными сообщениями, AirPods и Fast Pair с описанием протоколов.
+Headsets with a 2.4 GHz USB receiver are not supported: every brand has a protocol of its own.
 
-## Как это работает
+## Install
 
-- Программа только слушает и ничего не отправляет в наушники. Подключается она, только если Windows уже держит с ними связь, поэтому у телефона их не отбирает.
-- Если точный источник занят или молчит, виджет показывает общий процент от Windows.
-- Расход считается отдельно для каждого наушника и каждого десятка процентов: старая батарея садится неравномерно. Пока данных мало, рядом со временем стоит «примерно».
-- Когда сняты оба наушника, отсчёт останавливается, а значок становится серым. Это видно у Galaxy Buds и AirPods. Остальные модели не сообщают, в ушах ли они, и считаются надетыми.
-- Каждый кусок шкалы в окне означает одну игру. Их столько, на сколько целых игр хватает полной зарядки.
-- Виджет: обычное дочернее окно панели задач, в explorer ничего не внедряется.
+1. Download [BudsBar.exe](https://github.com/megatocha/BudsBar/releases/latest/download/BudsBar.exe) and put it into any folder you can write to.
+2. Run it. The widget appears when the headphones are connected.
+3. Turn on "Start with Windows" in the settings if you want it to start by itself.
 
-## Ограничения
+The exe has no code signing certificate, so Windows may show "Windows protected your PC". Then press "More info" and "Run anyway". Every release has a SHA-256 to compare with:
 
-- Нужна Windows 11. В более старых программа скажет об этом и закроется.
-- У exe нет цифровой подписи, поэтому Windows может спросить, доверяешь ли ты ему, а Smart App Control может его не пустить.
-- Наушники с USB-приёмником 2,4 ГГц (HyperX, Logitech, SteelSeries) не поддерживаются: у каждой марки свой протокол.
-- Модели без микрофона и без Fast Pair заряд компьютеру не сообщают, виджет так и напишет.
-- Нужен 64-битный процессор x86. На ARM программа пойдёт через эмуляцию, это не проверялось.
-- Виджет стоит только на основной панели задач.
+    Get-FileHash BudsBar.exe
 
-## Сборка
+Or with [Scoop](https://scoop.sh), which then also takes care of updates:
 
-`./build.ps1`, нужен только [rustup](https://rustup.rs). Без наушников программу можно посмотреть так:
+    scoop bucket add budsbar https://github.com/megatocha/BudsBar
+    scoop install budsbar/budsbar
+
+It needs Windows 11 on a 64-bit x86 processor. On ARM it should run through emulation, but nobody has checked.
+
+To remove it, turn off "Start with Windows", quit the program from the settings and delete the exe together with the folder `%APPDATA%\BudsBar`.
+
+### Updates
+
+BudsBar asks GitHub about a new version every four hours, checks the SHA-256 of the file, replaces itself and restarts when no full-screen game is running and its window is closed. "Update automatically" in the settings turns this off.
+
+## Privacy
+
+The only thing BudsBar ever sends is a request to GitHub about a new version. With updates turned off it doesn't use the network at all. It also sends nothing to the headphones, it only listens to what they report by themselves, and it doesn't take them away from your phone.
+
+The settings and the learned drain are in `%APPDATA%\BudsBar\BudsBar.ini`. More in [PRIVACY.md](PRIVACY.md).
+
+## How the time is counted
+
+The drain is measured separately for each earbud and for every ten percent of the charge, because a battery doesn't go down evenly. Until a part has been measured, the forecast takes the same part of the other earbud, then the average speed, then the battery life from the specs, and says "about". It also watches how today differs from the usual: a call drains faster than music.
+
+You can check the forecast on your own headphones, see [CONTRIBUTING.md](CONTRIBUTING.md#checking-the-forecast).
+
+## Why it is small
+
+- No Electron, no browser, no .NET. It is Rust and the Windows API, and the only dependency is Microsoft's `windows` crate.
+- It draws by itself. Direct2D was removed because it brings Direct3D with a thread pool: that alone was 12 MB of memory.
+- It sleeps until something happens. Galaxy Buds and Fast Pair models report changes by themselves, the rest are checked once or twice a minute. Only what has changed is drawn again.
+- It is a regular child window of the taskbar. Nothing gets injected into Explorer.
+
+## Build
+
+You need [rustup](https://rustup.rs) and nothing else: no Visual Studio, no Windows SDK.
+
+    ./build.ps1
+
+You can try the program without headphones:
 
     cargo run --example demo -- "Galaxy Buds2 Pro" 82 81 worn
-    cargo run --example demo -- WH-1000XM5 64
+
+## Contributing
+
+Pull requests are welcome, small ones too. Good places to start: check a translation (all of them except Russian were made by AI), try your headphones, or take an [open issue](https://github.com/megatocha/BudsBar/issues). [CONTRIBUTING.md](CONTRIBUTING.md) explains how things work here, [AGENTS.md](AGENTS.md) does the same for coding agents.
+
+## License
+
+[MIT](LICENSE). Galaxy Buds, AirPods, Beats, Fast Pair and other names belong to their owners. BudsBar is not affiliated with them.
