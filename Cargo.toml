@@ -1,6 +1,6 @@
 [package]
 name = "budsbar"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 description = "Заряд наушников на панели задач Windows 11"
 publish = false

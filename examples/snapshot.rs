@@ -31,6 +31,7 @@ fn main() -> windows::core::Result<()> {
         ("off", MINE, Waiting::Away, pair(out(61), out(59))),
         ("off-last", MINE, Waiting::Away, pair(out(27), out(24))),
         ("off-low", MINE, Waiting::Away, pair(out(9), out(14))),
+        ("one-out", MINE, Waiting::Away, pair(worn(61), out(80))),
         ("off-one", MINE, Waiting::Away, pair(out(61), in_case(80))),
         ("in-case", MINE, Waiting::Away, pair(full, full)),
         ("away", MINE, Waiting::Away, None),

@@ -18,6 +18,8 @@ pub struct Theme {
     pub text: Color,
     pub muted: Color,
     pub faint: Color,
+    /// Заряд наушника, который сейчас не в ухе: тусклее рабочего, но светлее пустого места.
+    pub idle: Color,
     pub hover: Color,
     pub pressed: Color,
     pub line: Color,
@@ -53,6 +55,7 @@ impl Theme {
             text,
             muted: text,
             faint: text.fade(0.35),
+            idle: text.fade(0.65),
             hover: strong.fade(0.45),
             pressed: strong.fade(0.7),
             line: text,
@@ -97,6 +100,7 @@ impl Theme {
                 text: Color::hex(0xFFFFFF, 1.0),
                 muted: Color::hex(0xFFFFFF, 0.77),
                 faint: Color::hex(0xFFFFFF, 0.22),
+                idle: Color::hex(0xFFFFFF, 0.48),
                 hover: Color::hex(0xFFFFFF, 0.08),
                 pressed: Color::hex(0xFFFFFF, 0.05),
                 line: Color::hex(0xFFFFFF, 0.09),
@@ -116,6 +120,7 @@ impl Theme {
                 text: Color::hex(0x000000, 0.89),
                 muted: Color::hex(0x000000, 0.62),
                 faint: Color::hex(0x000000, 0.20),
+                idle: Color::hex(0x000000, 0.42),
                 hover: Color::hex(0xFFFFFF, 0.60),
                 pressed: Color::hex(0xFFFFFF, 0.35),
                 line: Color::hex(0x000000, 0.08),
@@ -146,6 +151,7 @@ impl Theme {
     pub fn level_fill(&self, level: Level, calm: Color) -> Color {
         match level {
             Level::LastMatch => self.caution_fill,
+            Level::Resting => self.idle,
             Level::Charging => self.good_fill,
             _ => self.level(level, calm),
         }

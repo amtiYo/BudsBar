@@ -52,6 +52,8 @@ pub struct Part {
     pub percent: Option<u8>,
     pub caption: &'static str,
     pub charging: bool,
+    /// Не в ухе и не заряжается.
+    pub idle: bool,
 }
 
 /// Шкала в играх. Делить её по процентам нельзя: батарея садится неравномерно,
@@ -269,7 +271,7 @@ fn parts(status: &Status, input: &Input) -> Vec<Part> {
     };
     if input.looks.form != Form::OverEar && input.case.is_some() {
         let kind = Kind::Case(input.looks.case);
-        parts.push(Part { kind, percent: input.case, caption: "Кейс", charging: false });
+        parts.push(Part { kind, percent: input.case, caption: "Кейс", charging: false, idle: false });
     }
     parts
 }
@@ -285,7 +287,7 @@ fn part(kind: Kind, unit: Unit) -> Part {
         Placement::InCase => "В кейсе",
         Placement::Offline => "Не на связи",
     };
-    Part { kind, percent: unit.present().then_some(unit.percent), caption, charging: unit.charging }
+    Part { kind, percent: unit.present().then_some(unit.percent), caption, charging: unit.charging, idle: !unit.worn() && !unit.charging }
 }
 
 /// У полноразмерных расход 2–3% в час: целых процентов там мало.
@@ -436,6 +438,7 @@ mod tests {
         // Один в ухе: играем как обычно.
         let v = view(bud(61), out(20));
         assert_eq!((v.level, v.title.as_str()), (Level::Good, "Хватит на 4 игры"));
+        assert_eq!((v.parts[0].idle, v.parts[1].idle), (false, true));
     }
 
     #[test]
