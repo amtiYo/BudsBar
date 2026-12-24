@@ -1,14 +1,11 @@
-//! Настройки и то, что программа узнала о батареях. Всё лежит в `%APPDATA%\BudsBar\BudsBar.ini`,
-//! рядом с exe ничего не появляется.
+//! The settings and what the program has learned about batteries. It is all in `%APPDATA%\BudsBar\BudsBar.ini`,
+//! nothing appears next to the exe.
 
 use crate::forecast::{Band, Curve, Curves, DEFAULT_HOURS};
+use crate::lang::Lang;
 use crate::models::{Channel, Form, Model};
-use crate::shell;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
-use windows::Win32::Foundation::ERROR_SUCCESS;
-use windows::Win32::System::Registry::*;
-use windows::core::{HSTRING, w};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SecondLine {
@@ -23,11 +20,19 @@ pub struct Settings {
     pub match_minutes: u32,
     pub signal: bool,
     pub hide_when_away: bool,
+    /// None follows Windows.
+    pub language: Option<Lang>,
+}
+
+impl Settings {
+    pub fn lang(&self) -> Lang {
+        self.language.unwrap_or_else(Lang::system)
+    }
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { second_line: SecondLine::Matches, match_minutes: 40, signal: true, hide_when_away: false }
+        Self { second_line: SecondLine::Matches, match_minutes: 40, signal: true, hide_when_away: false, language: None }
     }
 }
 
@@ -36,17 +41,17 @@ pub const MATCH_RANGE: std::ops::RangeInclusive<u32> = 10..=90;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Seen {
     pub percent: u8,
-    /// Секунды с 1970 года.
+    /// Seconds since 1970.
     pub at: f64,
 }
 
-/// Что программа помнит про одни наушники.
+/// What the program remembers about one pair of headphones.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Memory {
-    /// 0 у записи из старой версии, которая знала только одни наушники.
+    /// 0 in a record of the old version that knew only one pair.
     address: u64,
     pub form: Form,
-    /// Паспортное время модели: без него выученный расход не прочитать.
+    /// Battery life from the specs: the learned drain can't be read without it.
     pub hours: f32,
     pub curves: Curves,
     pub last_seen: Option<Seen>,
@@ -59,7 +64,7 @@ impl Memory {
     }
 }
 
-/// Папка программы. Больше она нигде ничего не хранит.
+/// The folder of the program. It keeps nothing anywhere else.
 pub fn home() -> PathBuf {
     std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("BudsBar")
 }
@@ -72,7 +77,7 @@ pub struct Store {
 }
 
 impl Store {
-    /// Настройки пользователя. Файл старой версии, который лежал рядом с exe, переезжает сам.
+    /// The user's settings. The file of the old version, which lived next to the exe, moves by itself.
     pub fn open() -> Self {
         let near = std::env::current_exe().unwrap_or_default().with_file_name("BudsBar.ini");
         Self::moved(&near, home().join("BudsBar.ini"))
@@ -83,7 +88,7 @@ impl Store {
             return Self::at(new);
         }
         let store = Self { path: new, ..Self::at(old.to_path_buf()) };
-        // Удаляем старый, только когда новый точно на диске.
+        // Remove the old one only when the new one is surely on the disk.
         if store.save() {
             let _ = std::fs::remove_file(old);
         }
@@ -99,12 +104,12 @@ impl Store {
         if let Some(folder) = self.path.parent() {
             let _ = std::fs::create_dir_all(folder);
         }
-        // Через временный файл: если комп выключится на середине записи, старый останется целым.
+        // Through a temporary file: if the PC goes off in the middle of writing, the old one stays intact.
         let temp = self.path.with_extension("tmp");
         std::fs::write(&temp, self.serialize()).and_then(|()| std::fs::rename(temp, &self.path)).is_ok()
     }
 
-    /// Память об этих наушниках. Для новых заводится пустая.
+    /// The memory of these headphones. New ones get an empty one.
     pub fn device(&mut self, address: u64, model: &Model) -> &mut Memory {
         let samsung = matches!(model.channel, Channel::Samsung { .. });
         let known = self.devices.iter().position(|d| d.address == address);
@@ -118,7 +123,7 @@ impl Store {
         device
     }
 
-    /// Наушники, которые были на связи последними.
+    /// The headphones that were connected last.
     pub fn latest(&self) -> Option<&Memory> {
         let at = |d: &Memory| d.last_seen.map_or(0.0, |s| s.at);
         self.devices.iter().max_by(|a, b| at(a).total_cmp(&at(b)))
@@ -135,6 +140,9 @@ impl Store {
             "second_line={line}\r\nmatch_minutes={}\r\nsignal={}\r\nhide_when_away={}\r\n",
             s.match_minutes, s.signal as u8, s.hide_when_away as u8,
         );
+        if let Some(lang) = s.language {
+            let _ = write!(out, "language={}\r\n", lang.tag);
+        }
         for d in &self.devices {
             let form = match d.form {
                 Form::Bean => "bean",
@@ -148,7 +156,7 @@ impl Store {
             if let Some(seen) = d.last_seen {
                 let _ = write!(out, "last_seen={} {:.0}\r\n", seen.percent, seen.at);
             }
-            // Десять участков шкалы снизу вверх: сколько процентов ушло и за сколько часов.
+            // Ten parts of the charge bottom up: how many percent went and in how many hours.
             for (key, curve) in CURVES.iter().zip(&d.curves).filter(|(_, c)| **c != Curve::default()) {
                 let bands: Vec<_> = curve.bands.iter().map(|b| format!("{:.2}/{:.4}", b.drop, b.hours)).collect();
                 let _ = write!(out, "{key}={}\r\n", bands.join(" "));
@@ -165,7 +173,7 @@ fn parse(text: &str) -> (Settings, Vec<Memory>) {
     let mut devices: Vec<Memory> = Vec::new();
     for line in text.lines().map(str::trim) {
         if let Some(address) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-            // Испорченный адрес не должен отдать свои данные соседу.
+            // A broken address must not give its data to a neighbor.
             let address = u64::from_str_radix(address, 16).unwrap_or(u64::MAX);
             devices.push(Memory::new(address, Form::Bean));
             continue;
@@ -187,6 +195,7 @@ fn parse(text: &str) -> (Settings, Vec<Memory>) {
             }
             "signal" => s.signal = value != "0",
             "hide_when_away" => s.hide_when_away = value == "1",
+            "language" => s.language = Lang::find(value),
             _ => {
                 if devices.is_empty() {
                     devices.push(Memory::new(0, Form::Bean));
@@ -235,59 +244,6 @@ pub fn parse_curve(value: &str) -> Curve {
     curve
 }
 
-const RUN: windows::core::PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
-/// Сюда Диспетчер задач пишет, что пользователь выключил автозапуск.
-const APPROVED: windows::core::PCWSTR =
-    w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
-const VALUE: windows::core::PCWSTR = w!("BudsBar");
-
-fn autostart_command() -> HSTRING {
-    HSTRING::from(format!("\"{}\"", std::env::current_exe().unwrap_or_default().display()))
-}
-
-/// Команда, записанная в автозапуск под нашим именем.
-fn autostart_entry() -> Option<String> {
-    shell::registry_text(HKEY_CURRENT_USER, RUN, VALUE)
-}
-
-pub fn autostart() -> bool {
-    if autostart_entry().is_none_or(|entry| entry != autostart_command().to_string_lossy()) {
-        return false;
-    }
-    let mut flags = [0u8; 12];
-    let mut size = flags.len() as u32;
-    let read = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER, APPROVED, VALUE, RRF_RT_REG_BINARY, None, Some(flags.as_mut_ptr() as _), Some(&mut size),
-        )
-    };
-    read != ERROR_SUCCESS || flags[0] & 1 == 0
-}
-
-/// Программу перенесли в другую папку, а автозапуск остался на старую: исправляем адрес.
-pub fn repair_autostart() {
-    if let Some(entry) = autostart_entry() {
-        if !Path::new(entry.trim_matches('"')).exists() {
-            set_autostart(true);
-        }
-    }
-}
-
-pub fn set_autostart(on: bool) {
-    unsafe {
-        let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, APPROVED, VALUE);
-        if on {
-            let command = autostart_command();
-            let bytes = (command.len() + 1) * 2;
-            let _ = RegSetKeyValueW(
-                HKEY_CURRENT_USER, RUN, VALUE, REG_SZ.0, Some(command.as_ptr() as _), bytes as u32,
-            );
-        } else {
-            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, VALUE);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -306,8 +262,13 @@ mod tests {
     #[test]
     fn survives_round_trip() {
         let mut store = Store::at(PathBuf::new());
-        store.settings =
-            Settings { second_line: SecondLine::Time, match_minutes: 35, signal: false, hide_when_away: true };
+        store.settings = Settings {
+            second_line: SecondLine::Time,
+            match_minutes: 35,
+            signal: false,
+            hide_when_away: true,
+            language: Lang::find("pt-BR"),
+        };
         let sony = recognize("WH-1000XM5", 0, None).unwrap();
         store.device(0xA1, &galaxy()).curves[1].bands[3] = Band { drop: 10.0, hours: 0.25 };
         store.device(0xA1, &galaxy()).case = Some(64);
@@ -327,7 +288,7 @@ mod tests {
         assert_eq!(devices, [Memory::new(0, Form::Bean)]);
     }
 
-    /// Файл первой версии лежал рядом с exe и знал только одни наушники.
+    /// The file of the first version lay next to the exe and knew only one pair of headphones.
     #[test]
     fn old_file_moves_and_keeps_what_was_learned() {
         let folder = folder("move");
@@ -336,7 +297,7 @@ mod tests {
         let mut store = Store::moved(&old, new.clone());
         assert!(new.exists() && !old.exists());
         assert_eq!((store.settings.second_line, store.settings.hide_when_away), (SecondLine::Time, true));
-        // Чужие наушники старую память не забирают, а первые Samsung забирают.
+        // Other headphones don't take the old memory, the first Samsung ones do.
         let airpods = recognize("AirPods", 0, None).unwrap();
         assert_eq!(store.device(0xC3, &airpods).case, None);
         let device = store.device(0xA1, &galaxy()).clone();

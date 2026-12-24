@@ -1,8 +1,9 @@
-//! Холст: Direct2D без видеокарты поверх обычного битмапа.
+//! The canvas: Direct2D without a graphics card on top of a plain bitmap.
 //!
-//! Программный режим выбран специально. Окна маленькие и меняются раз в пару минут,
-//! а инициализация Direct3D держала бы в памяти драйвер NVIDIA.
+//! Software mode is a deliberate choice. The windows are small and change once in a couple of minutes,
+//! while Direct3D would keep the whole graphics driver in memory.
 
+use crate::lang::Lang;
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::rc::Rc;
@@ -13,7 +14,7 @@ use windows::Win32::Graphics::DirectWrite::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow};
-use windows::core::{PCWSTR, Result, w};
+use windows::core::{HSTRING, PCWSTR, Result, w};
 use windows_numerics::{Matrix3x2, Vector2};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -81,7 +82,7 @@ impl Font {
         Self { family: w!("Segoe UI Variable Display"), size, weight: 600 }
     }
 
-    /// Системный набор иконок Windows 11.
+    /// The system icon set of Windows 11.
     pub const fn icon(size: f32) -> Self {
         Self { family: w!("Segoe Fluent Icons"), size, weight: 400 }
     }
@@ -98,13 +99,13 @@ pub enum Align {
     Right,
 }
 
-/// Скруглённый прямоугольник, капсула или овал, повёрнутый вокруг середины.
+/// A rounded rectangle, a capsule or an oval, turned around its middle.
 #[derive(Clone, Copy)]
 pub struct Piece {
     center: (f32, f32),
     size: (f32, f32),
     radius: (f32, f32),
-    /// Градусы по часовой стрелке.
+    /// Degrees clockwise.
     turn: f32,
     cut: bool,
 }
@@ -131,7 +132,7 @@ impl Piece {
 pub struct Shape(ID2D1PathGeometry);
 
 impl Shape {
-    /// Левый верхний угол, ширина и высота.
+    /// Top left corner, width and height.
     pub fn bounds(&self) -> (f32, f32, f32, f32) {
         let r = unsafe { self.0.GetBounds(None) }.unwrap_or_default();
         (r.left, r.top, r.right - r.left, r.bottom - r.top)
@@ -142,13 +143,16 @@ impl Shape {
 pub struct Gfx {
     d2d: ID2D1Factory,
     dwrite: IDWriteFactory,
+    /// The same character is drawn differently in Chinese, Japanese and Korean, so fonts have to know the language.
+    pub lang: Lang,
     shapes: Rc<RefCell<Vec<(*const Piece, Shape)>>>,
 }
 
 impl Gfx {
-    pub fn new() -> Result<Self> {
+    pub fn new(lang: Lang) -> Result<Self> {
         unsafe {
             Ok(Self {
+                lang,
                 d2d: D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?,
                 dwrite: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?,
                 shapes: Rc::default(),
@@ -166,14 +170,14 @@ impl Gfx {
                 DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL,
                 font.size,
-                w!("ru-RU"),
+                &HSTRING::from(self.lang.tag),
             )?;
             format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
             self.dwrite.CreateTextLayout(&text, &format, 4096.0, 4096.0)
         }
     }
 
-    /// Готовая фигура. Собирается один раз: во время анимации она нужна каждый кадр.
+    /// A finished shape. Built once: an animation needs it on every frame.
     pub fn shape(&self, pieces: &'static [Piece]) -> Result<Shape> {
         let key = pieces.as_ptr();
         if let Some((_, shape)) = self.shapes.borrow().iter().find(|(k, _)| *k == key) {
@@ -184,7 +188,7 @@ impl Gfx {
         Ok(shape)
     }
 
-    /// Складывает куски по порядку: добавляет их или вырезает из того, что уже есть.
+    /// Puts the pieces together in order: adds each one or cuts it out of what is already there.
     fn assemble(&self, pieces: &[Piece]) -> Result<Shape> {
         unsafe {
             let mut whole = self.d2d.CreatePathGeometry()?;
@@ -205,6 +209,15 @@ impl Gfx {
                 whole = next;
             }
             Ok(Shape(whole))
+        }
+    }
+
+    pub fn has_font(&self, font: Font) -> bool {
+        unsafe {
+            let mut fonts = None;
+            let (mut index, mut found) = (0, false.into());
+            let _ = self.dwrite.GetSystemFontCollection(&mut fonts, false);
+            fonts.is_some_and(|f| f.FindFamilyName(font.family, &mut index, &mut found).is_ok()) && found.as_bool()
         }
     }
 
@@ -230,13 +243,13 @@ pub struct Canvas {
     pub width: i32,
     pub height: i32,
     pub scale: f32,
-    /// Общая прозрачность и сдвиг для переходов между экранами.
+    /// Common opacity and shift for transitions between pages.
     pub opacity: f32,
     pub shift: f32,
 }
 
 impl Canvas {
-    /// Размер в пикселях, `scale` равен 1.0 при 96 dpi.
+    /// Size in pixels, `scale` is 1.0 at 96 dpi.
     pub fn new(gfx: &Gfx, width: i32, height: i32, scale: f32) -> Result<Self> {
         unsafe {
             let info = BITMAPINFO {
@@ -263,7 +276,7 @@ impl Canvas {
                 ..Default::default()
             })?;
             target.SetDpi(96.0 * scale, 96.0 * scale);
-            // ClearType на прозрачном фоне даёт цветную кайму, панель задач тоже рисует серым.
+            // ClearType leaves a colored fringe on a transparent background, and the taskbar uses grayscale too.
             target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             let black = D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
             let brush = target.CreateSolidColorBrush(&black, None)?;
@@ -284,6 +297,10 @@ impl Canvas {
         }
     }
 
+    pub fn lang(&self) -> Lang {
+        self.gfx.lang
+    }
+
     pub fn paint(&mut self, background: Color, draw: impl FnOnce(&mut Self)) {
         let area = RECT { left: 0, top: 0, right: self.width, bottom: self.height };
         unsafe {
@@ -299,7 +316,7 @@ impl Canvas {
         }
     }
 
-    /// Выравнивает координату по пикселям, чтобы края были резкими.
+    /// Aligns a coordinate to pixels to keep edges sharp.
     pub fn snap(&self, v: f32) -> f32 {
         (v * self.scale).round() / self.scale
     }
@@ -319,8 +336,8 @@ impl Canvas {
         unsafe { self.target.FillRoundedRectangle(&shape, self.brush(color)) };
     }
 
-    /// Рисует фигуру, у которой левый верхний угол стоит в точке `x`, `y`, а единица равна `k`.
-    /// `mirror` отражает её внутри ширины `mirror`.
+    /// Draws a shape with its top left corner at `x`, `y` and a unit equal to `k`.
+    /// `mirror` flips it within the width `mirror`.
     pub fn shape(&self, shape: &Shape, (x, y): (f32, f32), k: f32, mirror: Option<f32>, color: Color) {
         let x = x + self.shift;
         let place = match mirror {
@@ -355,7 +372,7 @@ impl Canvas {
         self.gfx.width(text, font)
     }
 
-    /// `y` задаёт середину строки по вертикали. Возвращает ширину текста.
+    /// `y` is the vertical middle of the line. Returns the width of the text.
     pub fn text(&self, text: &str, font: Font, x: f32, y: f32, align: Align, color: Color) -> f32 {
         let Ok(layout) = self.gfx.layout(text, font) else { return 0.0 };
         let (w, h) = size_of_layout(&layout);
@@ -371,7 +388,7 @@ impl Canvas {
         w
     }
 
-    /// Показывает холст в слоистом окне вместе с прозрачностью.
+    /// Shows the canvas in a layered window together with its transparency.
     pub fn present_layered(&self, window: HWND) -> Result<()> {
         let size = SIZE { cx: self.width, cy: self.height };
         let blend = BLENDFUNCTION {
@@ -391,7 +408,7 @@ impl Canvas {
         let _ = unsafe { BitBlt(to, 0, 0, self.width, self.height, Some(self.dc), 0, 0, SRCCOPY) };
     }
 
-    /// Пиксели BGRA с умноженной прозрачностью, строки сверху вниз.
+    /// BGRA pixels with premultiplied alpha, rows from the top down.
     pub fn pixels(&self) -> &[u8] {
         unsafe { std::slice::from_raw_parts(self.bits, (self.width * self.height * 4) as usize) }
     }

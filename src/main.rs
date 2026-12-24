@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 use budsbar::settings::Store;
+use budsbar::lang::{Lang, fill};
 use budsbar::{app, link, report, shell};
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, LPARAM, WPARAM};
 use windows::Win32::System::Threading::CreateMutexW;
@@ -12,13 +13,14 @@ use windows::core::w;
 fn main() {
     let windows = shell::Windows::current();
     if !windows.suits() {
-        let text = format!("BudsBar работает только в Windows 11, а здесь {windows}.");
-        return shell::say("Нужна Windows 11", &text);
+        let lang = Lang::system();
+        let text = fill(lang.needs_windows_11_text, [("windows", &format!("Windows {windows}"))]);
+        return shell::say(lang.needs_windows_11, &text);
     }
     unsafe {
         let _instance = CreateMutexW(None, false, w!("Local\\BudsBar"));
         if GetLastError() == ERROR_ALREADY_EXISTS {
-            // Уже работает: пусть покажет окно. Так до настроек можно добраться, даже если виджет спрятан.
+            // Already running: let it show its window. This way the settings can be reached even if the widget is hidden.
             let _ = AllowSetForegroundWindow(ASFW_ANY);
             if let Ok(hub) = FindWindowW(app::HUB_CLASS, None) {
                 let _ = PostMessageW(Some(hub), app::WM_OPEN, WPARAM(0), LPARAM(0));
@@ -27,8 +29,9 @@ fn main() {
         }
     }
     report::remember_crashes();
-    if let Err(error) = app::run(link::run, Store::open()) {
-        let text = format!("{error}\n\nWindows {windows}\n\nCtrl+C скопирует этот текст, пришли его автору.");
-        shell::say("BudsBar не запустился", &text);
+    let store = Store::open();
+    let lang = store.settings.lang();
+    if let Err(error) = app::run(link::run, store) {
+        shell::say(lang.failed, &format!("{error}\n\nWindows {windows}\n\n{}", lang.failed_text));
     }
 }

@@ -1,4 +1,4 @@
-﻿# Собирает рекламный лист: снимает картинки из программы и фотографирует sheet.html в Edge.
+﻿# Builds the promo sheet: takes pictures from the program and captures sheet.html in Edge.
 $ErrorActionPreference = 'Stop'
 $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
 $shots = Join-Path ([IO.Path]::GetTempPath()) "budsbar-promo-$PID"
@@ -7,7 +7,7 @@ Add-Type -AssemblyName System.Drawing
 Push-Location "$PSScriptRoot\.."
 try {
     cargo run --release --quiet --example promo -- $shots
-    if ($LASTEXITCODE) { throw 'Картинки не снялись' }
+    if ($LASTEXITCODE) { throw 'No pictures were taken' }
     Get-ChildItem "$shots\*.bmp" | ForEach-Object {
         $image = [Drawing.Image]::FromFile($_.FullName)
         $image.Save("$PSScriptRoot\img\$($_.BaseName).png", [Drawing.Imaging.ImageFormat]::Png)

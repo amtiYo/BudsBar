@@ -2,7 +2,7 @@
 name = "budsbar"
 version = "0.3.0"
 edition = "2024"
-description = "Заряд наушников на панели задач Windows 11"
+description = "Headphone battery on the Windows 11 taskbar, measured in games"
 publish = false
 
 [lib]
@@ -19,10 +19,12 @@ windows-numerics = "0.101"
 [dependencies.windows]
 version = "0.101"
 features = [
+    "ApplicationModel",
     "Devices_Bluetooth_Advertisement",
     "Foundation",
     "Foundation_Collections",
     "Storage_Streams",
+    "System_UserProfile",
     "Win32_Devices_Bluetooth",
     "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_Devices_Properties",
@@ -33,9 +35,11 @@ features = [
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
+    "Win32_Globalization",
     "Win32_Media_Audio",
     "Win32_Networking_WinSock",
     "Win32_Security",
+    "Win32_Storage_Packaging_Appx",
     "Win32_System_Com",
     "Win32_System_DataExchange",
     "Win32_System_LibraryLoader",

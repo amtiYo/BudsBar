@@ -1,20 +1,23 @@
-//! Мелкие вопросы к Windows: где панель задач, который час, занят ли экран игрой.
+//! Small questions to Windows: where the taskbar is, what time it is, whether a game has taken the screen.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 use windows::Win32::Devices::Bluetooth::*;
+use windows::System::UserProfile::GlobalizationPreferences;
 use windows::Win32::Foundation::*;
+use windows::Win32::Globalization::{GetTimeFormatEx, TIME_NOSECONDS};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromWindow};
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::Memory::*;
 use windows::Win32::System::Ole::CF_UNICODETEXT;
 use windows::Win32::System::Registry::*;
+use windows::Win32::Foundation::SYSTEMTIME;
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, Error, HSTRING, PCWSTR, Result, w};
 
-/// С версии 26H2 панель можно поставить к любому краю экрана.
+/// Since version 26H2 the taskbar can stand at any edge of the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Edge {
     Left,
@@ -30,7 +33,7 @@ pub struct Taskbar {
     pub rect: RECT,
     pub monitor: RECT,
     pub edge: Edge,
-    /// Где вдоль панели начинается область с часами, от её начала.
+    /// Where the clock area starts along the taskbar, counted from its beginning.
     pub tray_at: i32,
     pub scale: f32,
 }
@@ -60,14 +63,14 @@ impl Taskbar {
         matches!(self.edge, Edge::Left | Edge::Right)
     }
 
-    /// Толщина и длина панели в пикселях.
+    /// Thickness and length of the taskbar in pixels.
     pub fn thickness(&self) -> i32 {
         let (w, h) = (self.rect.right - self.rect.left, self.rect.bottom - self.rect.top);
         if self.vertical() { w } else { h }
     }
 
-    /// Где стоять всплывающему окну размером `w` на `h`, если на панели оно привязано к точке
-    /// `center`. `hidden` от 0 до 1: насколько окно ещё спрятано за панелью.
+    /// Where a flyout of size `w` by `h` should stand if it belongs to the point `center` on the taskbar.
+    /// `hidden` from 0 to 1: how much of the window is still behind the taskbar.
     pub fn place(&self, (w, h): (i32, i32), center: i32, margin: i32, hidden: f32) -> (i32, i32) {
         let (r, m) = (self.rect, self.monitor);
         let along = |start: i32, size: i32, from: i32, to: i32| {
@@ -94,15 +97,31 @@ fn edge(bar: RECT, monitor: RECT) -> Edge {
     }
 }
 
-/// Секунды с 1970 года.
+/// Seconds since 1970.
 pub fn now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
 }
 
-/// Минуты с полуночи по местному времени, с долями.
+/// Minutes since midnight in local time, with a fraction.
 pub fn clock() -> f32 {
     let time = unsafe { GetLocalTime() };
     time.wHour as f32 * 60.0 + time.wMinute as f32 + time.wSecond as f32 / 60.0
+}
+
+pub fn time_of_day(minutes: u32) -> String {
+    let time = SYSTEMTIME { wHour: (minutes / 60 % 24) as u16, wMinute: (minutes % 60) as u16, ..Default::default() };
+    let mut text = [0u16; 32];
+    let length = unsafe { GetTimeFormatEx(None, TIME_NOSECONDS, Some(&time), None, Some(&mut text)) };
+    match length {
+        0 => format!("{:02}:{:02}", time.wHour, time.wMinute),
+        n => String::from_utf16_lossy(&text[..n as usize - 1]),
+    }
+}
+
+/// Preferred languages from the Windows settings, the best one first.
+pub fn languages() -> Vec<String> {
+    let tags = GlobalizationPreferences::Languages();
+    tags.map(|tags| tags.into_iter().map(|tag| tag.to_string_lossy()).collect()).unwrap_or_default()
 }
 
 pub fn fullscreen_app() -> bool {
@@ -120,7 +139,7 @@ pub fn animations_enabled() -> bool {
     on.as_bool()
 }
 
-/// Подписка на события Bluetooth-адаптера: подключение и отключение устройств приходят сообщением.
+/// A subscription to events of the Bluetooth adapter: devices connecting and disconnecting arrive as messages.
 pub struct RadioWatch {
     radio: HANDLE,
     notify: HDEVNOTIFY,
@@ -155,7 +174,7 @@ impl RadioWatch {
 
 impl Drop for RadioWatch {
     fn drop(&mut self) {
-        // Открытый дескриптор не дал бы безопасно вытащить USB-адаптер.
+        // An open handle would prevent a USB adapter from being removed safely.
         unsafe {
             let _ = UnregisterDeviceNotification(self.notify);
             let _ = CloseHandle(self.radio);
@@ -163,7 +182,7 @@ impl Drop for RadioWatch {
     }
 }
 
-/// Сообщает, когда в систему добавляется Bluetooth-адаптер, например USB.
+/// Tells when a Bluetooth adapter is added to the system, for example a USB one.
 pub fn watch_adapters(window: HWND) {
     let filter = DEV_BROADCAST_DEVICEINTERFACE_W {
         dbcc_size: size_of::<DEV_BROADCAST_DEVICEINTERFACE_W>() as u32,
@@ -177,7 +196,7 @@ pub fn watch_adapters(window: HWND) {
 }
 
 pub enum RadioEvent {
-    /// Кто-то подключился или отключился.
+    /// Somebody has connected or disconnected.
     Link,
     AdapterAdded,
     AdapterGone,
@@ -188,7 +207,7 @@ pub fn radio_event(wparam: WPARAM, lparam: LPARAM) -> Option<RadioEvent> {
     if header.is_null() {
         return None;
     }
-    // Система гарантирует, что структура соответствует своему типу, пока идёт обработка сообщения.
+    // The system guarantees that the structure matches its type while the message is being handled.
     unsafe {
         match (wparam.0 as u32, (*header).dbch_devicetype) {
             (DBT_CUSTOMEVENT, DBT_DEVTYP_HANDLE) => {
@@ -202,7 +221,7 @@ pub fn radio_event(wparam: WPARAM, lparam: LPARAM) -> Option<RadioEvent> {
     }
 }
 
-// ---------------------------------------------------------------- система
+// ---------------------------------------------------------------- system
 
 pub fn registry_text(root: HKEY, key: PCWSTR, value: PCWSTR) -> Option<String> {
     let mut buf = [0u16; 1024];
@@ -224,7 +243,7 @@ pub fn registry_number(root: HKEY, key: PCWSTR, value: PCWSTR) -> Option<u32> {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Windows {
-    /// 0, если узнать не вышло.
+    /// 0 if it could not be found out.
     pub build: u32,
     pub revision: u32,
     pub release: String,
@@ -241,7 +260,7 @@ impl Windows {
         }
     }
 
-    /// Панель задач, шрифты и иконки, на которые рассчитана программа, появились в первой Windows 11.
+    /// The taskbar, the fonts and the icons that the program relies on appeared in the first Windows 11.
     pub fn suits(&self) -> bool {
         self.build == 0 || self.build >= 22_000
     }
@@ -249,15 +268,15 @@ impl Windows {
 
 impl std::fmt::Display for Windows {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "{}, сборка {}.{}", self.release, self.build, self.revision)
+        write!(f, "{}, build {}.{}", self.release, self.build, self.revision)
     }
 }
 
-/// Кладёт текст в буфер обмена.
+/// Puts a text on the clipboard.
 pub fn copy(window: HWND, text: &str) -> bool {
     let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
     unsafe {
-        // Буфер один на всех, и другая программа могла занять его на мгновение.
+        // There is one clipboard for everybody, and another program could have taken it for a moment.
         let opened = (0..5).any(|attempt| {
             if attempt > 0 {
                 std::thread::sleep(std::time::Duration::from_millis(10));
@@ -276,7 +295,7 @@ pub fn copy(window: HWND, text: &str) -> bool {
             }
             std::ptr::copy_nonoverlapping(wide.as_ptr(), to, wide.len());
             let _ = GlobalUnlock(memory);
-            // После успеха памятью владеет система.
+            // After a success the system owns the memory.
             SetClipboardData(CF_UNICODETEXT.0 as u32, Some(HANDLE(memory.0)))?;
             Ok(())
         };
@@ -286,7 +305,12 @@ pub fn copy(window: HWND, text: &str) -> bool {
     }
 }
 
-/// Простое окно с текстом: для случаев, когда своё показать нельзя.
+/// Opens a link or a page of the Windows settings.
+pub fn open(target: PCWSTR) {
+    unsafe { ShellExecuteW(None, w!("open"), target, None, None, SW_SHOWNORMAL) };
+}
+
+/// A plain window with a text: for the cases when our own can't be shown.
 pub fn say(title: &str, text: &str) {
     let flags = MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND;
     unsafe { MessageBoxW(None, &HSTRING::from(text), &HSTRING::from(title), flags) };
@@ -303,10 +327,10 @@ mod tests {
         assert!(Windows::current().build > 10_000, "{:?}", Windows::current());
     }
 
-    /// В отдельной оконной станции, чтобы не тронуть настоящий буфер обмена.
+    /// In a separate window station, to leave the real clipboard alone.
     ///   cargo test --lib -- --ignored clipboard
     #[test]
-    #[ignore = "переключает весь процесс на другую оконную станцию"]
+    #[ignore = "moves the whole process to another window station"]
     fn clipboard_gets_the_text() {
         use ::windows::Win32::System::StationsAndDesktops::*;
         unsafe {
@@ -330,7 +354,7 @@ mod tests {
         }
     }
 
-    /// Окно целиком на экране, рядом с панелью и не поверх неё, а спрятанное лежит за ней.
+    /// The window is fully on the screen, next to the taskbar and not over it, and when hidden it lies behind it.
     #[test]
     fn popup_fits_on_every_edge() {
         let size = (340, 296);
@@ -345,10 +369,10 @@ mod tests {
             assert!(x >= 12 && y >= 12 && x + 340 <= 1908 && y + 296 <= 1068, "{edge:?}: {x},{y}");
             let r = bar.rect;
             let apart = x + 340 <= r.left || x >= r.right || y + 296 <= r.top || y >= r.bottom;
-            assert!(apart, "{edge:?} перекрывает панель: {x},{y}");
+            assert!(apart, "{edge:?} covers the taskbar: {x},{y}");
             let (hx, hy) = bar.place(size, center, 12, 1.0);
             let moved = (hx - x).abs() + (hy - y).abs();
-            assert!(moved == 352 || moved == 308, "{edge:?}: сдвиг {moved}");
+            assert!(moved == 352 || moved == 308, "{edge:?}: shift {moved}");
         }
     }
 }

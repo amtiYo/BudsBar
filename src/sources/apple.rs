@@ -1,8 +1,8 @@
-//! AirPods и часть Beats. Отдельного канала для чужих устройств у них нет, зато заряд они сами
-//! рассылают в эфир коротким объявлением, чтобы айфон мог показать карточку. Точность 10%.
+//! AirPods and some Beats. They have no separate channel for other people's devices, but they broadcast
+//! their charge in a short advertisement, so that an iPhone can show its card. Precise to 10%.
 //!
-//! Слушаем коротко и только когда AirPods подключены к этому компьютеру: постоянный поиск
-//! занимал бы тот же радиоканал, по которому идёт звук.
+//! We listen briefly and only when AirPods are connected to this PC: a constant scan would take up
+//! the same radio that carries the sound.
 
 use crate::models::Form;
 use crate::status::{Placement, Status, Unit};
@@ -14,13 +14,13 @@ use windows::Storage::Streams::{DataReader, DataWriter};
 use windows::core::Result;
 
 const APPLE: u16 = 0x004C;
-/// Тип сообщения «сопряжение рядом» и его длина.
+/// The type of the "proximity pairing" message and its length.
 const PREFIX: [u8; 2] = [0x07, 0x19];
 const LENGTH: usize = 27;
-/// Свои наушники лежат рядом. Слабее обычно соседские.
+/// Your own headphones are close. Weaker ones usually belong to a neighbor.
 const NEAR_DBM: i16 = -75;
 const LISTEN: Duration = Duration::from_secs(12);
-/// После первого подходящего объявления ждём ещё немного: вдруг есть ближе.
+/// After the first suitable advertisement wait a bit more: there may be a closer one.
 const COMPARE: Duration = Duration::from_millis(1500);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -35,7 +35,7 @@ pub fn decode(data: &[u8], form: Form) -> Option<Heard> {
     }
     let product = u16::from_le_bytes([data[3], data[4]]);
     let (place, levels, case) = (data[5], data[6], data[7]);
-    // Объявление шлёт один из двух наушников, свой заряд он ставит первым.
+    // One of the two earbuds sends the advertisement and puts its own charge first.
     let left_talks = place & 0x20 != 0;
     let both_in_case = place & 0x04 != 0;
     let unit = |level: u8, in_ear: bool, charging: bool| match level {
@@ -67,7 +67,7 @@ pub fn decode(data: &[u8], form: Form) -> Option<Heard> {
     Some(Heard { product, status })
 }
 
-/// Слушает эфир и возвращает состояние самых близких наушников нужной модели.
+/// Listens and returns the state of the closest headphones of the right model.
 pub fn listen(product: Option<u16>, form: Form) -> Option<Status> {
     let (watcher, heard) = start(form).ok()?;
     let mut deadline = Instant::now() + LISTEN;
@@ -87,7 +87,7 @@ pub fn listen(product: Option<u16>, form: Form) -> Option<Status> {
 }
 
 fn start(form: Form) -> Result<(BluetoothLEAdvertisementWatcher, Receiver<(i16, Heard)>)> {
-    // Отбор по изготовителю делает система, чужие объявления нас не будят.
+    // The system filters by vendor, other people's advertisements don't wake us.
     let writer = DataWriter::new()?;
     writer.WriteBytes(&PREFIX)?;
     let maker = BluetoothLEManufacturerData::new()?;
@@ -136,18 +136,18 @@ mod tests {
 
     #[test]
     fn sides_follow_the_one_who_talks() {
-        // Говорит левый: у него 80%, у правого 70%, оба в ушах, кейс 50%.
+        // The left one is talking: it has 80%, the right one 70%, both are in, the case has 50%.
         let ([left, right], case) = pair(&packet(0x2014, 0x20 | 0x02 | 0x08, 0x78, 0x05));
         assert_eq!((left.percent, right.percent, case), (80, 70, Some(50)));
         assert!(left.worn() && right.worn());
-        // Тот же заряд, но говорит правый.
+        // The same charge, but the right one is talking.
         let ([left, right], _) = pair(&packet(0x2014, 0x02 | 0x08, 0x87, 0x05));
         assert_eq!((left.percent, right.percent), (80, 70));
     }
 
     #[test]
     fn one_bud_charges_in_the_case() {
-        // Говорит правый из уха, левый в кейсе на зарядке, заряд кейса неизвестен.
+        // The right one talks from the ear, the left one is charging in the case, the charge of the case is unknown.
         let ([left, right], case) = pair(&packet(0x200E, 0x02, 0x36, 0x20 | 0x0F));
         assert_eq!((left.percent, left.charging, left.placement), (30, true, Placement::InCase));
         assert!(right.worn() && right.percent == 60);
@@ -166,9 +166,9 @@ mod tests {
         assert_eq!(decode(&packet(0x2014, 0x20, 0xFF, 0x0F), Form::Stem), None);
     }
 
-    /// Проверяет, что Windows вообще даёт слушать эфир: `cargo test live -- --ignored`.
+    /// Checks that Windows lets us listen at all: `cargo test live -- --ignored`.
     #[test]
-    #[ignore = "нужен Bluetooth"]
+    #[ignore = "needs Bluetooth"]
     fn live() {
         let (watcher, _heard) = start(Form::Stem).unwrap();
         std::thread::sleep(Duration::from_millis(500));

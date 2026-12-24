@@ -1,4 +1,4 @@
-//! Цвета. Значения взяты из палитры WinUI, чтобы виджет не отличался от соседей на панели.
+//! Colors. The values come from the WinUI palette, so that the widget doesn't differ from its neighbors.
 
 use crate::gfx::Color;
 use crate::shell;
@@ -23,19 +23,19 @@ pub struct Theme {
     pub line: Color,
     pub accent: Color,
     pub on_accent: Color,
-    /// Подложка окна поверх размытого фона и полоса внизу, как в панелях Windows 11.
+    /// The sheet of the window over the blurred background and the bar at the bottom, like in Windows 11 panels.
     pub sheet: Color,
     pub footer: Color,
     pub good: Color,
     pub good_fill: Color,
     pub caution: Color,
-    /// Янтарный для заливок: тёмный, которым пишут текст на светлом, в пятне выглядит коричневым.
+    /// Amber for fills: the dark one, used for text on light, looks brown as a patch.
     pub caution_fill: Color,
     pub critical: Color,
 }
 
 impl Theme {
-    /// Тема панели задач: она может отличаться от темы приложений.
+    /// The theme of the taskbar: it may differ from the theme of apps.
     pub fn current() -> Self {
         let light = read_dword(
             w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
@@ -68,13 +68,13 @@ impl Theme {
         }
     }
 
-    /// Включены ли в Windows эффекты прозрачности.
+    /// Whether transparency effects are turned on in Windows.
     pub fn transparency() -> bool {
         let path = w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
         read_dword(path, w!("EnableTransparency")) != Some(0)
     }
 
-    /// Когда Windows не умеет или не хочет размывать фон, подложка должна быть глухой.
+    /// When Windows can't or won't blur the background, the sheet has to be opaque.
     pub fn solid(self) -> Self {
         let sheet = if self.sheet.3 == 1.0 {
             self.sheet
@@ -85,7 +85,7 @@ impl Theme {
     }
 
     pub fn new(dark: bool, accent: Option<[u8; 32]>) -> Self {
-        // В палитре Windows восемь оттенков, от светлого к тёмному, по 4 байта.
+        // The Windows palette has eight shades, from light to dark, 4 bytes each.
         let shade = |i: usize, fallback: u32| {
             accent.map_or(Color::hex(fallback, 1.0), |p| {
                 Color::hex((p[i * 4] as u32) << 16 | (p[i * 4 + 1] as u32) << 8 | p[i * 4 + 2] as u32, 1.0)
@@ -132,7 +132,7 @@ impl Theme {
         }
     }
 
-    /// Цвет заряда. `calm` подставляется, пока всё в порядке.
+    /// The color of the charge. `calm` is used while everything is fine.
     pub fn level(&self, level: Level, calm: Color) -> Color {
         match level {
             Level::Good | Level::Resting => calm,
@@ -152,7 +152,7 @@ impl Theme {
     }
 }
 
-/// Контрастная тема: цвета выбирает человек, свои сюда добавлять нельзя.
+/// A contrast theme: a person has chosen these colors, no others may be added.
 fn contrast_theme() -> Option<Theme> {
     let mut info = HIGHCONTRASTW { cbSize: size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
     let read = unsafe {

@@ -1,9 +1,9 @@
-//! Плавный переход одного числа к цели.
+//! Moves one number smoothly to its target.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-/// Выключается вместе с системной настройкой «Эффекты анимации».
+/// Turned off together with "Animation effects" in the Windows settings.
 pub static ENABLED: AtomicBool = AtomicBool::new(true);
 
 #[derive(Clone, Copy, Debug)]
@@ -26,9 +26,16 @@ impl Tween {
         }
     }
 
+    /// Turns around halfway without a jump.
+    pub fn reversed(&self, ms: f32) -> Self {
+        let mut back = Self::at(1.0 - self.value());
+        back.go(1.0, ms);
+        back
+    }
+
     pub fn value(&self) -> f32 {
         let t = self.progress();
-        // Быстрый старт и мягкая остановка, как у всплывающих окон Windows 11.
+        // A fast start and a soft stop, like the flyouts of Windows 11.
         self.from + (self.to - self.from) * (1.0 - (1.0 - t).powi(4))
     }
 

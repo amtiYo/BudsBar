@@ -1,7 +1,7 @@
-//! Связь с наушниками. Свой поток, который почти всё время спит.
+//! The connection to the headphones. A thread of its own that sleeps almost all the time.
 //!
-//! Подключаемся, только если Windows уже держит связь с наушниками. Иначе `connect`
-//! сам потянул бы их к компу и мог бы перехватить у телефона.
+//! We connect only when Windows already keeps a connection to the headphones. Otherwise `connect`
+//! would pull them to the PC by itself and could take them away from a phone.
 
 use crate::models::{self, Channel, Model};
 use crate::sources::{apple, fast_pair, samsung, system};
@@ -13,15 +13,15 @@ use windows::Win32::Devices::Bluetooth::*;
 use windows::Win32::Networking::WinSock::*;
 use windows::core::GUID;
 
-/// Samsung что-то шлёт раз в полминуты, так что две минуты тишины уже подозрительны.
+/// Samsung sends something every half a minute, so two minutes of silence are suspicious.
 const SILENCE_MS: u32 = 120_000;
-/// Подстраховка на случай, если Windows не сообщит о подключении.
+/// A safety net in case Windows doesn't tell about a connection.
 const IDLE_CHECK: Duration = Duration::from_secs(60);
-/// Как часто смотреть заряд, который знает Windows: это чтение свойства, оно почти бесплатное.
+/// How often to look at the charge that Windows knows: it is just a property, almost free to read.
 const POLL: Duration = Duration::from_secs(30);
-/// Пауза между прослушиваниями эфира для AirPods.
+/// A pause between listening to AirPods broadcasts.
 const RESCAN: Duration = Duration::from_secs(60);
-/// Столько ждём первых данных, прежде чем признать, что модель заряд не сообщает.
+/// How long to wait for the first data before admitting that the model doesn't report its charge.
 const PATIENCE: Duration = Duration::from_secs(25);
 
 #[derive(Clone, Debug, PartialEq)]
@@ -38,7 +38,7 @@ impl Headset {
     }
 }
 
-/// Откуда пришёл заряд.
+/// Where the charge came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     Samsung,
@@ -47,7 +47,7 @@ pub enum Source {
     Windows,
 }
 
-/// Подключённое Bluetooth-устройство, каким его видит Windows.
+/// A connected Bluetooth device as Windows sees it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Device {
     pub address: u64,
@@ -61,21 +61,21 @@ impl Device {
     }
 }
 
-/// Последний отказ при подключении к каналу наушников, нужен для отчёта о проблеме.
+/// The last refusal when connecting to the headphones, for the problem report.
 pub static REFUSAL: AtomicI32 = AtomicI32::new(0);
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
-    /// Windows не видит подключённых наушников.
+    /// Windows sees no connected headphones.
     Absent,
-    /// Наушники подключены, данных ещё нет.
+    /// The headphones are connected, no data yet.
     Connecting(Headset),
-    /// Подключены, но заряд никому не говорят.
+    /// Connected, but they tell their charge to nobody.
     Silent(Headset),
     Status(Headset, Status, Source),
 }
 
-/// Говорит интерфейсу, что в канале есть новое событие.
+/// Tells the interface that there is a new event in the channel.
 pub type Notify = Box<dyn Fn() + Send>;
 
 struct Outbox {
@@ -84,7 +84,7 @@ struct Outbox {
 }
 
 impl Outbox {
-    /// Возвращает false, если интерфейс уже закрылся.
+    /// Returns false if the interface is already closed.
     fn send(&self, event: Event) -> bool {
         let sent = self.events.send(event).is_ok();
         (self.notify)();
@@ -92,7 +92,7 @@ impl Outbox {
     }
 }
 
-/// `wake` будит поток, когда меняется состояние Bluetooth.
+/// `wake` wakes the thread when the state of Bluetooth changes.
 pub fn run(events: Sender<Event>, wake: Receiver<()>, notify: Notify) {
     let mut data = WSADATA::default();
     unsafe { WSAStartup(0x0202, &mut data) };
@@ -120,7 +120,7 @@ pub fn run(events: Sender<Event>, wake: Receiver<()>, notify: Notify) {
     }
 }
 
-/// Одно подключение конкретных наушников.
+/// One connection of particular headphones.
 struct Session {
     headset: Headset,
     since: Instant,
@@ -133,7 +133,7 @@ impl Session {
         Self { headset, since: Instant::now(), failures: 0, heard: false }
     }
 
-    /// Делает одну попытку узнать заряд. Возвращает, жив ли интерфейс, и паузу до следующей.
+    /// Makes one attempt to learn the charge. Returns whether the interface is alive and the pause before the next one.
     fn step(&mut self, outbox: &Outbox) -> (bool, Duration) {
         let address = self.headset.address;
         match self.headset.model.channel {
@@ -142,16 +142,16 @@ impl Session {
                     self.failures = 0;
                     let mut reader = samsung::Reader::new(&self.headset.name, legacy);
                     self.listen(&socket, outbox, Source::Samsung, &mut |bytes| reader.push(bytes));
-                    // Даём Windows секунду, чтобы заметить отключение.
+                    // Give Windows a second to notice that they have disconnected.
                     return (true, Duration::from_secs(1));
                 }
-                // Канал занят, например приложением Samsung. Пока покажем то, что знает Windows.
+                // The channel is busy, for example with the Samsung app. Show what Windows knows for now.
                 self.failures += 1;
                 let pause = Duration::from_secs(1 << self.failures.min(6)).min(IDLE_CHECK);
                 (self.fall_back(outbox, self.failures > 2), pause)
             }
             Channel::Open => {
-                // Двух отказов достаточно: значит, Fast Pair у модели нет.
+                // Two refusals are enough: the model has no Fast Pair.
                 if self.failures < 2 {
                     if let Some(socket) = open(address, fast_pair::SERVICE) {
                         let mut reader = fast_pair::Reader::default();
@@ -175,9 +175,9 @@ impl Session {
         outbox.send(Event::Status(self.headset.clone(), status, source))
     }
 
-    /// Источник модели молчит: берём одно число у Windows, а если нет и его, говорим как есть.
+    /// The model's own source is silent: take the single number from Windows, and if there is none, say so.
     fn fall_back(&mut self, outbox: &Outbox, allowed: bool) -> bool {
-        // Точные данные уже были: одно неудачное прослушивание не повод менять их на грубые.
+        // There was exact data already: one failed attempt is no reason to replace it with rough one.
         if self.heard && self.headset.model.channel == Channel::Apple {
             return true;
         }
@@ -188,13 +188,13 @@ impl Session {
         }
     }
 
-    /// Читает канал, пока он открыт. Возвращает, пришло ли по нему хоть одно состояние.
+    /// Reads the channel while it is open. Returns whether at least one state has come through it.
     fn listen(
         &mut self, socket: &Socket, outbox: &Outbox, source: Source, parse: &mut dyn FnMut(&[u8]) -> Option<Status>,
     ) -> bool {
         let mut heard = false;
         let mut buf = [0u8; 2048];
-        // Канал открылся, но заряд по нему может и не прийти: тогда ждать две минуты незачем.
+        // The channel has opened, but the charge may never come: no point in waiting two minutes for it.
         socket.patience(PATIENCE.as_millis() as u32);
         loop {
             match unsafe { recv(socket.0, &mut buf, SEND_RECV_FLAGS(0)) } {
@@ -239,7 +239,7 @@ impl Drop for Socket {
 fn open(address: u64, service: GUID) -> Option<Socket> {
     unsafe {
         let socket = Socket(socket(AF_BTH as i32, SOCK_STREAM, BTHPROTO_RFCOMM as i32).ok()?);
-        // Порт 0: номер канала Windows сама узнаёт по идентификатору сервиса.
+        // Port 0: Windows finds the channel number by the service id.
         let target = SOCKADDR_BTH { addressFamily: AF_BTH, btAddr: address, serviceClassId: service, port: 0 };
         let size = size_of::<SOCKADDR_BTH>() as i32;
         let connected = connect(socket.0, &raw const target as *const SOCKADDR, size) == 0;
@@ -248,7 +248,7 @@ fn open(address: u64, service: GUID) -> Option<Socket> {
     }
 }
 
-/// Всё, что сейчас подключено по Bluetooth. Радио при этом не трогаем: Windows отвечает по памяти.
+/// Everything connected over Bluetooth right now. The radio is not used: Windows answers from memory.
 pub fn devices() -> Vec<Device> {
     let search = BLUETOOTH_DEVICE_SEARCH_PARAMS {
         dwSize: size_of::<BLUETOOTH_DEVICE_SEARCH_PARAMS>() as u32,
@@ -278,7 +278,7 @@ pub fn devices() -> Vec<Device> {
     found
 }
 
-/// Подключённые наушники. Если их несколько, остаёмся с прежними.
+/// The connected headphones. If there are several, stay with the previous ones.
 fn connected(current: Option<u64>) -> Option<Headset> {
     let mut found = None;
     for device in devices() {
@@ -290,7 +290,7 @@ fn connected(current: Option<u64>) -> Option<Headset> {
 }
 
 fn identify(device: Device) -> Option<Headset> {
-    // Клавиатуры и геймпады отсеиваем сразу, чтобы не искать их в списке устройств.
+    // Drop keyboards and gamepads at once, no need to look them up in the device list.
     let apple = if device.audio() { system::look(device.address).apple } else { None };
     let model = models::recognize(&device.name, device.class, apple)?;
     Some(Headset { address: device.address, name: device.name, model, apple })

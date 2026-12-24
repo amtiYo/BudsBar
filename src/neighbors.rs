@@ -1,8 +1,8 @@
-//! Что ещё стоит на панели задач и сколько места остаётся виджету.
+//! What else is on the taskbar and how much room is left for the widget.
 //!
-//! Обычные координаты окон тут врут: кнопки рисует XAML, а старый `ReBarWindow32` за ними
-//! не следит. Настоящие границы знает UI Automation, но она отвечает десятки миллисекунд,
-//! поэтому спрашиваем её в отдельном потоке и только когда появилось или закрылось чьё-то окно.
+//! Regular window coordinates lie here: XAML draws the buttons, and the old `ReBarWindow32` doesn't
+//! follow them. UI Automation knows the real edges, but it takes tens of milliseconds to answer,
+//! so we ask it in a separate thread and only when somebody's window has appeared or closed.
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 use windows::Win32::Foundation::HWND;
@@ -10,12 +10,12 @@ use windows::Win32::System::Com::*;
 use windows::Win32::UI::Accessibility::*;
 use windows::core::Result;
 
-/// Кнопка на панели: начало и конец вдоль панели в пикселях от её края.
+/// A button on the taskbar: its start and end along the bar in pixels from the edge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Button {
     pub start: i32,
     pub end: i32,
-    /// Кнопка открытого или закреплённого приложения, а не виджеты погоды и не поиск.
+    /// A button of an open or pinned app, not the weather widgets and not the search.
     pub app: bool,
 }
 
@@ -32,7 +32,7 @@ pub struct Neighbors {
 }
 
 impl Neighbors {
-    /// `notify` вызывается из потока, когда готов ответ.
+    /// `notify` is called from the thread when the answer is ready.
     pub fn new(notify: impl Fn() + Send + 'static) -> Self {
         let (ask, asked) = channel();
         let (answer, answers) = channel();
@@ -59,7 +59,7 @@ fn serve(asked: Receiver<Ask>, answer: Sender<Vec<Button>>, notify: impl Fn()) {
             return;
         };
         while let Ok(first) = asked.recv() {
-            // Нужен ответ только на последний вопрос.
+            // Only the last question needs an answer.
             let ask = asked.try_iter().last().unwrap_or(first);
             if let Ok(buttons) = measure(&automation, ask) {
                 if answer.send(buttons).is_err() {
@@ -73,7 +73,7 @@ fn serve(asked: Receiver<Ask>, answer: Sender<Vec<Button>>, notify: impl Fn()) {
 
 fn measure(automation: &IUIAutomation, ask: Ask) -> Result<Vec<Button>> {
     unsafe {
-        // Всё нужное приходит одним ответом, без запроса на каждую кнопку.
+        // Everything comes in one answer, without a request per button.
         let cache = automation.CreateCacheRequest()?;
         cache.AddProperty(UIA_ClassNamePropertyId)?;
         cache.AddProperty(UIA_ControlTypePropertyId)?;
@@ -100,11 +100,11 @@ fn measure(automation: &IUIAutomation, ask: Ask) -> Result<Vec<Button>> {
     }
 }
 
-/// Ищет виджету место между последней кнопкой приложения и часами. `lengths` идут от полного
-/// вида к самому короткому. Возвращает номер вида и координату, где виджет заканчивается.
+/// Looks for a place for the widget between the last app button and the clock. `lengths` go from the full
+/// look to the shortest. Returns the number of the look and the coordinate where the widget ends.
 pub fn slot(buttons: &[Button], tray_at: i32, lengths: &[i32], margin: i32) -> (usize, i32) {
     let apps_end = buttons.iter().filter(|b| b.app).map(|b| b.end).max().unwrap_or(0);
-    // Между приложениями и часами может стоять кнопка виджетов погоды: обходим её.
+    // The weather button may stand between the apps and the clock: go around it.
     let between = buttons.iter().filter(|b| b.start >= apps_end && b.start < tray_at);
     for (fit, length) in lengths.iter().enumerate() {
         let mut end = tray_at;
@@ -137,14 +137,14 @@ mod tests {
         assert_eq!(at(495), (0, 1583));
         assert_eq!(at(1490), (1, 1583));
         assert_eq!(at(1520), (2, 1583));
-        assert_eq!(at(1583), (2, 1583), "места нет совсем: остаётся один значок у часов");
+        assert_eq!(at(1583), (2, 1583), "no room at all: only the icon stays by the clock");
     }
 
     #[test]
     fn steps_over_weather() {
         let weather = button(1430, 1583, false);
         assert_eq!(slot(&[button(55, 495, true), weather], 1583, &SIZES, 4), (0, 1430));
-        // Слева от погоды тесно, зато есть щель между ней и часами.
+        // It is tight to the left of the weather, but there is a gap between it and the clock.
         let weather = button(1340, 1500, false);
         assert_eq!(slot(&[button(55, 1300, true), weather], 1583, &SIZES, 4), (1, 1583));
     }
@@ -154,9 +154,9 @@ mod tests {
         assert_eq!(slot(&[], 1583, &SIZES, 4), (0, 1583));
     }
 
-    /// Спрашивает настоящую панель: `cargo test live -- --ignored --nocapture`.
+    /// Asks the real taskbar: `cargo test live -- --ignored --nocapture`.
     #[test]
-    #[ignore = "нужен рабочий стол"]
+    #[ignore = "needs a desktop"]
     fn live() {
         let bar = crate::shell::Taskbar::find().unwrap();
         let (tx, rx) = channel();
@@ -165,7 +165,7 @@ mod tests {
         neighbors.ask(bar.window, bar.rect.left, bar.vertical());
         rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
         let buttons = neighbors.latest().unwrap();
-        println!("{:?}, часы с {}, {:?}\n{buttons:?}", bar.edge, bar.tray_at, start.elapsed());
+        println!("{:?}, clock from {}, {:?}\n{buttons:?}", bar.edge, bar.tray_at, start.elapsed());
         assert!(buttons.iter().any(|b| b.app));
     }
 }

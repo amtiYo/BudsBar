@@ -1,21 +1,21 @@
-//! Тихий сигнал из двух нот. Файл не нужен: звук собирается в памяти.
+//! A quiet signal of two notes. No file is needed: the sound is built in memory.
 
 use std::sync::OnceLock;
 use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
 use windows::core::PCWSTR;
 
 const RATE: u32 = 44_100;
-/// Bluetooth просыпается не сразу, без тишины в начале первая нота пропадает.
+/// Bluetooth doesn't wake at once, without silence at the start the first note gets lost.
 const LEAD_IN: f32 = 0.25;
 const VOLUME: f32 = 0.14;
-/// Частота и время начала каждой ноты: ми и си, вниз.
+/// Frequency and start time of each note: E and B, going down.
 const NOTES: [(f32, f32); 2] = [(659.26, 0.0), (493.88, 0.17)];
 const LENGTH: f32 = 0.9;
 
 pub fn play() {
     static WAV: OnceLock<Vec<u8>> = OnceLock::new();
     let wav = WAV.get_or_init(render);
-    // SND_ASYNC читает память во время игры звука, поэтому она живёт до конца программы.
+    // SND_ASYNC reads the memory while the sound plays, so it lives until the end of the program.
     unsafe {
         let _ = PlaySoundW(PCWSTR(wav.as_ptr() as _), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
     }
@@ -30,7 +30,7 @@ fn render() -> Vec<u8> {
     wav.extend(b"WAVEfmt ");
     wav.extend(16u32.to_le_bytes());
     wav.extend(1u16.to_le_bytes()); // PCM
-    wav.extend(1u16.to_le_bytes()); // моно
+    wav.extend(1u16.to_le_bytes()); // mono
     wav.extend(RATE.to_le_bytes());
     wav.extend((RATE * 2).to_le_bytes());
     wav.extend(2u16.to_le_bytes());
@@ -49,7 +49,7 @@ fn render() -> Vec<u8> {
                 (phase.sin() + 0.18 * (2.0 * phase).sin()) * envelope
             })
             .sum();
-        // Плавный конец, чтобы не щёлкнуло.
+        // A smooth end, to avoid a click.
         let tail = ((LENGTH - t) / 0.05).clamp(0.0, 1.0);
         wav.extend(((value * tail * VOLUME * i16::MAX as f32) as i16).to_le_bytes());
     }

@@ -1,20 +1,21 @@
-//! Окна и главный цикл. Поток спит в `GetMessage`, пока ничего не происходит;
-//! кадры рисуются, только когда что-то поменялось или идёт анимация.
+//! Windows and the main loop. The thread sleeps in `GetMessage` while nothing happens;
+//! frames are drawn only when something has changed or an animation is running.
 
 use crate::anim::{self, Tween};
 use crate::forecast::{Countdown, Forecast};
 use crate::gfx::{Canvas, Color, Gfx};
+use crate::lang::Lang;
 use crate::link::{self, Event, Headset, Notify, Source};
 use crate::models::{CaseShape, Form};
 use crate::neighbors::{self, Button, Neighbors};
 use crate::report;
-use crate::settings::{self, MATCH_RANGE, SecondLine, Seen, Store};
+use crate::settings::{MATCH_RANGE, SecondLine, Seen, Store};
 use crate::shell::{self, RadioEvent, RadioWatch, Taskbar};
 use crate::status::Status;
 use crate::theme::Theme;
 use crate::ui::{self, Action, Bar, Fit, Hit, Pointer, Press};
 use crate::view::{self, Alarm, Level, Looks, View, Waiting};
-use crate::sound;
+use crate::{sound, startup};
 use std::cell::RefCell;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -29,7 +30,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
 pub const HUB_CLASS: PCWSTR = w!("BudsBar.Hub");
-/// Второй запуск программы просит первую показать окно. С wParam = 1 окно не забирает фокус.
+/// A second launch of the program asks the first one to show its window. With wParam = 1 it doesn't take the focus.
 pub const WM_OPEN: u32 = WM_APP + 1;
 const WM_LINK: u32 = WM_APP + 2;
 const WM_LAYOUT: u32 = WM_APP + 3;
@@ -39,13 +40,13 @@ const TIMER_FORECAST: usize = 1;
 const TIMER_AUTOCLOSE: usize = 2;
 const TIMER_NEIGHBORS: usize = 3;
 const TIMER_COPIED: usize = 4;
-/// Когда минут на экране нет, спешить некуда: система может сдвинуть таймер к другим пробуждениям.
+/// With no minutes on the screen there is no hurry: the system may move the timer next to other wakeups.
 const RELAXED_MS: u32 = 45_000;
 const RELAXED_SLACK_MS: u32 = 15_000;
-/// Кнопка на панели появляется с анимацией, меряем, когда она закончится.
+/// Taskbar buttons appear with an animation, measure them once it is over.
 const NEIGHBORS_MS: u32 = 500;
 const AUTOCLOSE_MS: u32 = 7_000;
-/// Столько на кнопке отчёта держится «Скопировано».
+/// How long the report button says "Copied".
 const COPIED_MS: u32 = 2_000;
 
 const OPEN_MS: f32 = 260.0;
@@ -59,11 +60,37 @@ thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
 }
 
-/// Что открывается поверх главной страницы.
 #[derive(Clone, Copy, PartialEq)]
-enum Second {
-    Settings,
+enum Page {
+    Main,
     Usage,
+    Settings,
+    Languages,
+}
+
+impl Page {
+    /// Where the back button leads.
+    fn parent(self) -> Self {
+        if self == Self::Languages { Self::Settings } else { Self::Main }
+    }
+
+    /// The button on the parent page that opened this one.
+    fn opener(self) -> Action {
+        match self {
+            Self::Usage => Action::OpenUsage,
+            Self::Languages => Action::OpenLanguages,
+            _ => Action::OpenSettings,
+        }
+    }
+
+    /// Deeper pages come from the right.
+    fn depth(self) -> u8 {
+        match self {
+            Self::Main => 0,
+            Self::Usage | Self::Settings => 1,
+            Self::Languages => 2,
+        }
+    }
 }
 
 struct App {
@@ -80,11 +107,11 @@ struct App {
     store: Store,
     forecast: Forecast,
     countdown: Countdown,
-    /// Последние подключённые наушники.
+    /// The last headphones that were connected.
     headset: Option<Headset>,
     waiting: Waiting,
     status: Option<Status>,
-    /// Откуда пришёл этот заряд.
+    /// Where this charge came from.
     source: Option<Source>,
     view: View,
     alarm: Alarm,
@@ -96,20 +123,22 @@ struct App {
     buttons: Vec<Button>,
     widget: Option<HWND>,
     fit: Fit,
-    /// Середина виджета вдоль панели: над ней открывается окно.
+    /// The middle of the widget along the taskbar: the window opens above it.
     widget_center: i32,
     widget_canvas: Option<Canvas>,
     widget_hover: Tween,
     widget_pressed: bool,
 
     flyout: HWND,
-    /// Windows умеет размывать фон под окном.
+    /// Windows can blur what is behind the window.
     backdrop: bool,
     flyout_canvas: Option<Canvas>,
     open: Tween,
-    page: Tween,
-    second: Second,
-    /// Столбики графика вырастают, когда его открыли.
+    page: Page,
+    /// The page that is leaving while `turn` goes from 0 to 1.
+    before: Page,
+    turn: Tween,
+    /// The bars of the chart grow when it opens.
     bars: Tween,
     toggles: [Tween; 3],
     copied: bool,
@@ -118,7 +147,7 @@ struct App {
     hits: Vec<Hit>,
 }
 
-/// `source` работает в своём потоке и присылает состояние наушников.
+/// `source` runs in its own thread and sends the state of the headphones.
 pub fn run(
     source: impl FnOnce(Sender<Event>, Receiver<()>, Notify) + Send + 'static, store: Store,
 ) -> Result<()> {
@@ -138,12 +167,12 @@ pub fn run(
         class(WIDGET_CLASS, Some(widget_proc));
         class(FLYOUT_CLASS, Some(flyout_proc));
 
-        // Обычное, но невидимое окно: message-only не получает TaskbarCreated и смену темы.
+        // A normal but invisible window: a message-only one gets neither TaskbarCreated nor theme changes.
         let hub = CreateWindowExW(
             WS_EX_TOOLWINDOW, HUB_CLASS, w!("BudsBar"), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance), None,
         )?;
         let flyout = CreateWindowExW(
-            // Без рамки Windows не размывает фон, а рисует глухой серый. Саму рамку убирает WM_NCCALCSIZE.
+            // Without a frame Windows paints dull gray instead of blurring. WM_NCCALCSIZE removes the frame itself.
             WS_EX_TOOLWINDOW | WS_EX_TOPMOST, FLYOUT_CLASS, w!("BudsBar"), WS_POPUP | WS_THICKFRAME, 0, 0, 0, 0,
             None, None, Some(instance), None,
         )?;
@@ -158,19 +187,21 @@ pub fn run(
             .name("bluetooth".into())
             .stack_size(512 * 1024)
             .spawn(move || source(event_tx, wake_rx, Box::new(move || post(WM_LINK))))
-            .expect("поток bluetooth");
+            .expect("a thread for bluetooth");
         let neighbors = Neighbors::new(move || post(WM_NEIGHBORS));
-        // Сообщает об открытии и закрытии окон: от них меняется число кнопок на панели.
+        // Tells about windows being opened and closed: that changes the number of taskbar buttons.
         let _ = RegisterShellHookWindow(hub);
 
         shell::watch_adapters(hub);
         anim::ENABLED.store(shell::animations_enabled(), Ordering::Relaxed);
 
-        settings::repair_autostart();
-        // График можно открыть и без наушников: он расскажет про те, что были последними.
+        startup::repair();
+        let lang = store.settings.lang();
+        // The chart can be opened without headphones too: it tells about the last ones.
         let forecast =
             store.latest().map_or_else(Forecast::default, |m| Forecast::new(m.hours, m.curves.clone()));
         let view = view::build(&view::Input {
+            lang,
             looks: looks(None, &store),
             waiting: Waiting::Away,
             status: None,
@@ -181,11 +212,12 @@ pub fn run(
             settings: &store.settings,
             now: 0.0,
             clock: 0.0,
+            tell: shell::time_of_day,
         });
         let on = |v: bool| Tween::at(v as u8 as f32);
-        let autostart = settings::autostart();
+        let autostart = startup::enabled();
         let mut app = App {
-            gfx: Gfx::new()?,
+            gfx: Gfx::new(lang)?,
             theme: Theme::current(),
             hub,
             taskbar_created: RegisterWindowMessageW(w!("TaskbarCreated")),
@@ -218,8 +250,9 @@ pub fn run(
             backdrop: false,
             flyout_canvas: None,
             open: Tween::at(0.0),
-            page: Tween::at(0.0),
-            second: Second::Settings,
+            page: Page::Main,
+            before: Page::Main,
+            turn: Tween::at(1.0),
             bars: Tween::at(0.0),
             copied: false,
             pointer: Pointer::default(),
@@ -249,7 +282,7 @@ fn pump() {
                     DispatchMessageW(&msg);
                 }
                 with(App::frame);
-                // Ждём следующий кадр композитора, поэтому анимация идёт с частотой монитора.
+                // Wait for the next frame of the compositor, so animations run at the refresh rate of the monitor.
                 let _ = DwmFlush();
             } else {
                 if GetMessageW(&mut msg, None, 0, 0).0 <= 0 {
@@ -262,14 +295,14 @@ fn pump() {
     }
 }
 
-/// Пока программа сама двигает окна, Windows вызывает оконную процедуру вложенно.
-/// Такие вложенные сообщения достаются обработчику по умолчанию.
+/// While the program moves its own windows, Windows calls the window procedure from inside that call.
+/// Such nested messages go to the default handler.
 fn with<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     APP.with(|cell| cell.try_borrow_mut().ok()?.as_mut().map(f))
 }
 
 impl App {
-    // ------------------------------------------------------------ данные
+    // ------------------------------------------------------------ data
 
     fn receive(&mut self) {
         while let Ok(event) = self.events.try_recv() {
@@ -299,7 +332,7 @@ impl App {
         self.forecast.pause();
     }
 
-    /// У других наушников своя батарея: прогноз и сигнал начинаются с их собственной памяти.
+    /// Other headphones have another battery: the forecast and the signal start from their own memory.
     fn switch(&mut self, headset: Headset) {
         if self.headset.as_ref().is_none_or(|h| h.address != headset.address) {
             let memory = self.store.device(headset.address, &headset.model);
@@ -328,7 +361,7 @@ impl App {
         }
     }
 
-    /// Что показывать прямо сейчас. Заодно ставит таймер на момент, когда это устареет.
+    /// What to show right now. Also sets the timer for the moment when it goes stale.
     fn compute(&mut self) -> View {
         let now = shell::now();
         let mut estimate = self.status.as_ref().and_then(|s| self.forecast.estimate(s, now));
@@ -336,14 +369,14 @@ impl App {
         let charging = self.status.is_some_and(|s| s.units().any(|(_, u)| u.charging));
         match &mut estimate {
             Some(e) if worn => e.minutes = self.countdown.update(e.minutes, now),
-            // Снятые почти не садятся: время стоит, пока их снова не наденут.
+            // Headphones that are off hardly drain: time stands still until they are put on again.
             Some(e) if !charging => e.minutes = self.countdown.hold(e.minutes, now),
             _ => self.countdown.reset(),
         }
         let minutes_visible = self.flyout_canvas.is_some() || self.store.settings.second_line == SecondLine::Time;
         unsafe {
             match estimate {
-                // Просыпаемся ровно тогда, когда на экране должна смениться минута.
+                // Wake up exactly when the minute on the screen has to change.
                 Some(e) if worn && minutes_visible => {
                     let left = (e.minutes.fract() * 60_000.0) as u32 + 50;
                     SetTimer(Some(self.hub), TIMER_FORECAST, left.max(1_000), None);
@@ -351,7 +384,7 @@ impl App {
                 Some(_) if worn => {
                     SetCoalescableTimer(Some(self.hub), TIMER_FORECAST, RELAXED_MS, None, RELAXED_SLACK_MS);
                 }
-                // Снятые ждут, время не идёт: о переменах наушники сообщат сами.
+                // They are off, and time stands still: the headphones will report changes themselves.
                 _ => {
                     let _ = KillTimer(Some(self.hub), TIMER_FORECAST);
                 }
@@ -363,6 +396,7 @@ impl App {
         };
         let (case, last_seen) = memory.map_or((None, None), |m| (m.case, m.last_seen));
         view::build(&view::Input {
+            lang: self.gfx.lang,
             looks: looks(self.headset.as_ref(), &self.store),
             waiting: self.waiting,
             status: self.status.as_ref(),
@@ -373,15 +407,16 @@ impl App {
             settings: &self.store.settings,
             now,
             clock: shell::clock(),
+            tell: shell::time_of_day,
         })
     }
 
-    /// Пересчитывает, что показывать, и перерисовывает то, что изменилось.
+    /// Works out what to show and redraws what has changed.
     fn refresh(&mut self) {
         let view = self.compute();
-        // Подключились незнакомые наушники, про их расход рассказывать пока нечего.
-        if view.usage.is_none() && self.second == Second::Usage && self.page.target() > 0.5 {
-            self.turn_page(0.0);
+        // Unknown headphones have connected, there is nothing to tell about their drain yet.
+        if view.usage.is_none() && self.page == Page::Usage {
+            self.turn_page(Page::Main);
         }
         if view != self.view || self.widget_canvas.is_none() {
             self.view = view;
@@ -393,28 +428,28 @@ impl App {
         if self.alarm.check(&self.view) && self.store.settings.signal {
             sound::play();
             if !shell::fullscreen_app() && self.open.target() == 0.0 {
-                self.show_flyout(0.0, false);
+                self.show_flyout(Page::Main, false);
                 unsafe { SetTimer(Some(self.hub), TIMER_AUTOCLOSE, AUTOCLOSE_MS, None) };
             }
         }
     }
 
-    // ------------------------------------------------------------ виджет
+    // ------------------------------------------------------------ widget
 
-    /// Создаёт виджет на панели задач. Вызывается и после перезапуска explorer.
+    /// Creates the widget on the taskbar. Also called after explorer restarts.
     fn attach(&mut self) {
         self.detach();
         self.taskbar = Taskbar::find();
         let Some(bar) = self.taskbar else { return };
         unsafe {
-            // Дочернее окно само прячется, едет и перекрывается вместе с панелью.
+            // A child window hides, slides and gets covered together with the taskbar by itself.
             self.widget = CreateWindowExW(
                 WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
                 WIDGET_CLASS, w!("BudsBar"), WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 0, 0,
                 Some(bar.window), None, GetModuleHandleW(None).ok().map(Into::into), None,
             )
             .ok();
-            // Узнаём, что область с часами сдвинулась, не опрашивая её по таймеру.
+            // Learn that the clock area has moved without polling it.
             let mut process = 0;
             let thread = GetWindowThreadProcessId(bar.tray, Some(&mut process));
             let hook = SetWinEventHook(
@@ -426,7 +461,7 @@ impl App {
         self.ask_neighbors();
     }
 
-    /// Когда на панели что-то поменялось. Много событий подряд дают один вопрос.
+    /// Something has changed on the taskbar. Many events in a row make one question.
     fn ask_neighbors_soon(&self) {
         unsafe { SetTimer(Some(self.hub), TIMER_NEIGHBORS, NEIGHBORS_MS, None) };
     }
@@ -464,7 +499,7 @@ impl App {
         self.taskbar = Some(bar);
         if self.view.level == Level::Away && self.store.settings.hide_when_away {
             let _ = unsafe { ShowWindow(widget, SW_HIDE) };
-            // Виджета нет, но окно всё равно должно открываться у часов.
+            // There is no widget, but the window still has to open next to the clock.
             self.widget_center = bar.tray_at;
             return;
         }
@@ -489,7 +524,10 @@ impl App {
         self.paint_widget();
 
         let title = match self.view.percent {
-            Some(p) => format!("Наушники: {p}%. {}. {}", self.view.title, self.view.detail),
+            Some(p) => {
+                let lang = self.gfx.lang;
+                format!("{}: {}. {}. {}", lang.headphones, lang.percent(p), self.view.title, self.view.detail)
+            }
             None => self.view.title.clone(),
         };
         let _ = unsafe { SetWindowTextW(widget, &HSTRING::from(title)) };
@@ -499,7 +537,7 @@ impl App {
         let (Some(widget), Some(bar), Some(canvas)) = (self.widget, self.taskbar, &mut self.widget_canvas) else {
             return;
         };
-        // Пока окно открыто, кнопка остаётся подсвеченной.
+        // The button stays highlighted while the window is open.
         let hover = self.widget_hover.value().max(self.open.target());
         canvas.paint(Color(0.0, 0.0, 0.0, 0.0), |c| {
             let press = Press { hover, down: self.widget_pressed };
@@ -515,7 +553,7 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------ всплывающее окно
+    // ------------------------------------------------------------ flyout
 
     fn style_flyout(&mut self) {
         let set = |attribute, value: i32| unsafe {
@@ -523,23 +561,22 @@ impl App {
         };
         set(DWMWA_USE_IMMERSIVE_DARK_MODE, self.theme.dark as i32);
         set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND.0);
-        // Первая версия Windows 11 (21H2) этого атрибута не знает.
+        // The first version of Windows 11 (21H2) doesn't know this attribute.
         self.backdrop = set(DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW.0) && Theme::transparency();
         let all = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
         let _ = unsafe { DwmExtendFrameIntoClientArea(self.flyout, &all) };
     }
 
-    fn show_flyout(&mut self, page: f32, activate: bool) {
+    fn show_flyout(&mut self, page: Page, activate: bool) {
         let Some(bar) = Taskbar::find() else { return };
         self.taskbar = Some(bar);
-        self.autostart = settings::autostart();
+        self.autostart = startup::enabled();
         self.toggles[1] = Tween::at(self.autostart as u8 as f32);
-        self.page = Tween::at(page);
-        self.second = Second::Settings;
+        (self.page, self.turn) = (page, Tween::at(1.0));
         self.pointer = Pointer::default();
         let (w, h) = self.flyout_size(bar.scale);
         self.flyout_canvas = Canvas::new(&self.gfx, w, h, bar.scale).ok();
-        // «15 мин назад» и время окончания могли устареть, пока окно было закрыто.
+        // "15 min ago" and the end time may have gone stale while the window was closed.
         self.view = self.compute();
         self.open.go(1.0, OPEN_MS);
         self.place_flyout();
@@ -566,39 +603,43 @@ impl App {
         ((ui::FLYOUT.0 * scale).round() as i32, (ui::FLYOUT.1 * scale).round() as i32)
     }
 
-    /// Окно выезжает из-за панели задач: по высоте оно стоит прямо под ней.
+    /// The window slides out from behind the taskbar: in the z-order it stands right below it.
     fn place_flyout(&self) {
         let Some(bar) = self.taskbar else { return };
         let (w, h) = self.flyout_size(bar.scale);
         let margin = (FLYOUT_MARGIN * bar.scale) as i32;
         let (x, y) = bar.place((w, h), self.widget_center, margin, 1.0 - self.open.value());
-        // ShowWindow поднял бы окно на самый верх, а так оно не вылезет поверх игры.
+        // ShowWindow would raise the window to the very top, and this way it never covers a game.
         let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
         let _ = unsafe { SetWindowPos(self.flyout, Some(bar.window), x, y, w, h, flags) };
     }
 
     fn paint_flyout(&mut self) {
         let Some(canvas) = &mut self.flyout_canvas else { return };
-        let page = self.page.value();
+        let turn = self.turn.value();
+        // Both pages slide the same way: a deeper one comes from the right and leaves to the right.
+        let side = if self.page.depth() > self.before.depth() { 28.0 } else { -28.0 };
         let [signal, autostart, hide] = self.toggles.map(|t| t.value());
         let on = ui::Toggles { signal, autostart, hide };
         let name = self.headset.as_ref().map_or("", |h| h.name.as_str());
-        let (mut main, mut second) = (Vec::new(), Vec::new());
+        let mut hits = Vec::new();
         let theme = if self.backdrop { self.theme } else { self.theme.solid() };
         canvas.paint(theme.sheet, |c| {
-            if page < 1.0 {
-                (c.opacity, c.shift) = (1.0 - page, -28.0 * page);
-                main = ui::main_page(c, &self.view, &theme, name, self.pointer);
+            let settings = &self.store.settings;
+            let draw = |c: &mut Canvas, page| match (page, &self.view.usage) {
+                (Page::Usage, Some(usage)) => ui::usage_page(c, usage, &theme, self.pointer, self.bars.value()),
+                (Page::Main | Page::Usage, _) => ui::main_page(c, &self.view, &theme, name, self.pointer),
+                (Page::Settings, _) => ui::settings_page(c, settings, on, self.copied, &theme, self.pointer),
+                (Page::Languages, _) => ui::language_page(c, settings, &theme, self.pointer),
+            };
+            if turn < 1.0 {
+                (c.opacity, c.shift) = (1.0 - turn, -side * turn);
+                draw(c, self.before);
             }
-            if page > 0.0 {
-                (c.opacity, c.shift) = (page, 28.0 * (1.0 - page));
-                second = match (&self.view.usage, self.second) {
-                    (Some(usage), Second::Usage) => ui::usage_page(c, usage, &theme, self.pointer, self.bars.value()),
-                    _ => ui::settings_page(c, &self.store.settings, on, self.copied, &theme, self.pointer),
-                };
-            }
+            (c.opacity, c.shift) = (turn, side * (1.0 - turn));
+            hits = draw(c, self.page);
         });
-        self.hits = if self.page.target() < 0.5 { main } else { second };
+        self.hits = hits;
         unsafe {
             let dc = GetDC(Some(self.flyout));
             canvas.blit(dc);
@@ -606,11 +647,11 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------ анимация
+    // ------------------------------------------------------------ animation
 
     fn animating(&self) -> bool {
         self.open.running()
-            || self.page.running()
+            || self.turn.running()
             || self.bars.running()
             || self.widget_hover.running()
             || self.toggles.iter().any(Tween::running)
@@ -630,23 +671,20 @@ impl App {
         self.paint_widget();
     }
 
-    // ------------------------------------------------------------ действия
+    // ------------------------------------------------------------ actions
 
     fn act(&mut self, action: Action) {
         let s = &mut self.store.settings;
         match action {
-            Action::OpenSettings => {
-                self.second = Second::Settings;
-                return self.turn_page(1.0);
-            }
+            Action::OpenSettings => return self.turn_page(Page::Settings),
+            Action::OpenLanguages => return self.turn_page(Page::Languages),
             Action::OpenUsage => {
-                self.second = Second::Usage;
                 self.bars = Tween::at(0.0);
                 self.bars.go(1.0, BARS_MS);
-                return self.turn_page(1.0);
+                return self.turn_page(Page::Usage);
             }
             Action::Band(_) => return,
-            Action::Back => return self.turn_page(0.0),
+            Action::Back => return self.turn_page(self.page.parent()),
             Action::PlaySignal => return sound::play(),
             Action::CopyReport => {
                 self.copied = shell::copy(self.hub, &self.report());
@@ -658,14 +696,19 @@ impl App {
                 return;
             }
             Action::Autostart => {
-                settings::set_autostart(!self.autostart);
-                self.autostart = settings::autostart();
+                startup::set(!self.autostart);
+                self.autostart = startup::enabled();
             }
             Action::SecondLine(line) => s.second_line = line,
             Action::Shorter => s.match_minutes = (s.match_minutes - 5).max(*MATCH_RANGE.start()),
             Action::Longer => s.match_minutes = (s.match_minutes + 5).min(*MATCH_RANGE.end()),
             Action::Signal => s.signal = !s.signal,
             Action::HideWhenAway => s.hide_when_away = !s.hide_when_away,
+            Action::Language(language) => {
+                s.language = language;
+                let lang = s.lang();
+                self.speak(lang);
+            }
         }
         let s = &self.store.settings;
         for (tween, on) in self.toggles.iter_mut().zip([s.signal, self.autostart, s.hide_when_away]) {
@@ -678,7 +721,7 @@ impl App {
     }
 
     fn report(&self) -> String {
-        // Телефоны и мышки к делу не относятся. Класс 0 бывает у наушников, которые его не сообщили.
+        // Phones and mice don't matter here. Headphones that never told their class have class 0.
         let devices = link::devices().into_iter().filter(|d| d.audio() || d.class == 0).collect();
         let hidden = self.view.level == Level::Away && self.store.settings.hide_when_away;
         report::write(&report::Facts {
@@ -691,26 +734,30 @@ impl App {
             refusal: link::REFUSAL.load(Ordering::Relaxed),
             bar: self.taskbar.map(|b| (b.edge, b.thickness(), b.scale)),
             widget: match (self.widget, self.fit) {
-                (None, _) => "не создан",
-                _ if hidden => "скрыт в настройках",
-                (_, Fit::Full) => "полный",
-                (_, Fit::Percent) => "только проценты",
-                (_, Fit::Icon) => "только иконка",
-            }
-            .into(),
+                (None, _) => "not created",
+                _ if hidden => "hidden in settings",
+                (_, Fit::Full) => "full",
+                (_, Fit::Percent) => "percentage only",
+                (_, Fit::Icon) => "icon only",
+            },
+            language: self.gfx.lang.tag,
             crash: report::last_crash(),
         })
     }
 
-    fn turn_page(&mut self, page: f32) {
-        self.page.go(page, PAGE_MS);
-        // С клавиатуры фокус переходит на первую кнопку новой страницы.
-        let first = match self.second {
-            _ if page > 0.5 => Action::Back,
-            Second::Settings => Action::OpenSettings,
-            Second::Usage => Action::OpenUsage,
+    fn turn_page(&mut self, page: Page) {
+        let back = page.depth() < self.page.depth();
+        // With the keyboard the focus goes to the first button of a new page, and on the way back to where it came from.
+        let focus = if back { self.page.opener() } else { Action::Back };
+        self.turn = if page == self.before && self.turn.running() {
+            self.turn.reversed(PAGE_MS)
+        } else {
+            let mut turn = Tween::at(0.0);
+            turn.go(1.0, PAGE_MS);
+            turn
         };
-        self.pointer.focus = self.pointer.focus.map(|_| first);
+        (self.before, self.page) = (self.page, page);
+        self.pointer.focus = self.pointer.focus.map(|_| focus);
         self.pointer.hover = None;
         self.paint_flyout();
     }
@@ -718,7 +765,7 @@ impl App {
     fn hit(&self, lparam: LPARAM) -> Option<Action> {
         let scale = self.taskbar.map_or(1.0, |b| b.scale);
         let (x, y) = (lparam.0 as i16 as f32 / scale, (lparam.0 >> 16) as i16 as f32 / scale);
-        // Кнопка внутри строки важнее самой строки, а она добавлена позже.
+        // A button inside a row wins over the row, and it is added later.
         self.hits.iter().rev().find(|h| h.rect.contains(x, y)).map(|h| h.action)
     }
 
@@ -731,7 +778,7 @@ impl App {
 
     fn key(&mut self, key: VIRTUAL_KEY) {
         match key {
-            VK_ESCAPE if self.page.target() > 0.5 => self.turn_page(0.0),
+            VK_ESCAPE if self.page != Page::Main => self.turn_page(self.page.parent()),
             VK_ESCAPE => self.close_flyout(),
             VK_TAB | VK_DOWN | VK_UP | VK_RIGHT | VK_LEFT if !self.hits.is_empty() => {
                 let shift = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
@@ -754,7 +801,7 @@ impl App {
         }
     }
 
-    fn click_widget(&mut self, page: f32) {
+    fn click_widget(&mut self, page: Page) {
         if self.open.target() > 0.5 {
             self.close_flyout();
         } else {
@@ -762,16 +809,32 @@ impl App {
         }
     }
 
+    /// Every text on the screen is rebuilt by the `refresh` that follows.
+    fn speak(&mut self, lang: Lang) {
+        if self.gfx.lang != lang {
+            self.gfx.lang = lang;
+            self.widget_canvas = None;
+            if let Some(canvas) = &self.flyout_canvas {
+                self.flyout_canvas = Canvas::new(&self.gfx, canvas.width, canvas.height, canvas.scale).ok();
+            }
+        }
+    }
+
     fn theme_changed(&mut self) {
         anim::ENABLED.store(shell::animations_enabled(), Ordering::Relaxed);
         self.theme = Theme::current();
         self.style_flyout();
+        let lang = self.store.settings.lang();
+        if self.gfx.lang != lang {
+            self.speak(lang);
+            self.refresh();
+        }
         self.paint_widget();
         self.paint_flyout();
     }
 }
 
-/// Какие наушники рисовать: подключённые, а без них последние знакомые.
+/// Which headphones to draw: the connected ones, or else the last known.
 fn looks(headset: Option<&Headset>, store: &Store) -> Looks {
     match headset {
         Some(headset) => Looks { form: headset.model.form, case: headset.model.case },
@@ -779,7 +842,7 @@ fn looks(headset: Option<&Headset>, store: &Store) -> Looks {
     }
 }
 
-/// Панель задач глазами рисующего кода: без координат, в независимых от масштаба единицах.
+/// The taskbar as the drawing code sees it: no coordinates, units that don't depend on the scale.
 fn look(bar: &Taskbar) -> Bar {
     Bar { thickness: bar.thickness() as f32 / bar.scale, vertical: bar.vertical() }
 }
@@ -804,11 +867,11 @@ unsafe extern "system" fn hub_proc(window: HWND, msg: u32, wparam: WPARAM, lpara
     with(|app| match msg {
         WM_LINK => app.receive(),
         WM_LAYOUT | WM_DISPLAYCHANGE | WM_DPICHANGED => app.moved(),
-        WM_OPEN => app.show_flyout(0.0, wparam.0 == 0),
+        WM_OPEN => app.show_flyout(Page::Main, wparam.0 == 0),
         WM_NEIGHBORS => app.neighbors_changed(),
         WM_TIMER if wparam.0 == TIMER_FORECAST => app.refresh(),
         WM_TIMER if wparam.0 == TIMER_NEIGHBORS => app.ask_neighbors(),
-        // Не закрываем окно под мышкой: его читают.
+        // Don't close the window under the mouse: someone is reading it.
         WM_TIMER if wparam.0 == TIMER_AUTOCLOSE && app.pointer.hover.is_none() => app.close_flyout(),
         WM_TIMER if wparam.0 == TIMER_COPIED => {
             let _ = unsafe { KillTimer(Some(window), TIMER_COPIED) };
@@ -849,7 +912,7 @@ fn track_leave(window: HWND) {
 
 unsafe extern "system" fn widget_proc(window: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
-        // Клик не забирает фокус у того, что открыто.
+        // A click doesn't take the focus from what is open.
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
         WM_MOUSEMOVE => {
             with(|app| {
@@ -878,15 +941,15 @@ unsafe extern "system" fn widget_proc(window: HWND, msg: u32, wparam: WPARAM, lp
         WM_LBUTTONUP => {
             with(|app| {
                 if std::mem::take(&mut app.widget_pressed) {
-                    app.click_widget(0.0);
+                    app.click_widget(Page::Main);
                     app.paint_widget();
                 }
             });
             return LRESULT(0);
         }
-        // Правая кнопка сразу ведёт в настройки.
+        // The right button goes straight to the settings.
         WM_RBUTTONUP => {
-            with(|app| app.click_widget(1.0));
+            with(|app| app.click_widget(Page::Settings));
             return LRESULT(0);
         }
         _ => {}
@@ -906,16 +969,16 @@ unsafe extern "system" fn flyout_proc(window: HWND, msg: u32, wparam: WPARAM, lp
             return LRESULT(0);
         }
         WM_ERASEBKGND => return LRESULT(1),
-        // Рамка нужна только композитору: места она не занимает и за неё не тянут.
+        // Only the compositor needs the frame: it takes no space and can't be dragged.
         WM_NCCALCSIZE => return LRESULT(0),
         WM_NCHITTEST => return LRESULT(HTCLIENT as isize),
-        // Неактивному окну Windows отключает размытие, а окно по сигналу открывается без фокуса.
+        // Windows turns the blur off for inactive windows, and the signal opens this one without focus.
         WM_NCACTIVATE => return unsafe { DefWindowProcW(window, msg, WPARAM(1), lparam) },
         WM_ACTIVATE => {
             if wparam.0 as u32 & 0xFFFF == WA_INACTIVE {
                 with(App::close_flyout);
             } else {
-                // По сигналу окно открылось само, но теперь им пользуются.
+                // The signal opened the window by itself, but now it is in use.
                 with(|app| unsafe { KillTimer(Some(app.hub), TIMER_AUTOCLOSE) });
             }
         }

@@ -1,10 +1,10 @@
-//! Настоящая программа с ненастоящими наушниками. Свои настройки держит рядом с собой.
+//! The real program with fake headphones. Keeps its settings next to itself.
 //!
 //!   cargo run --example demo -- "Galaxy Buds2 Pro" 82 81 worn
 //!   cargo run --example demo -- WH-1000XM5 64
 //!
-//! После имени идут проценты левого и правого или один общий. Дальше состояние: worn, out,
-//! case, away или silent. Последнее число: раз в столько секунд заряд падает на процент.
+//! After the name go the percentages of the left and the right one, or a single common one. Then the state: worn, out,
+//! case, away or silent. The last number: the charge drops by one percent every that many seconds.
 
 use budsbar::app;
 use budsbar::link::{Event, Headset, Source};
@@ -24,7 +24,7 @@ fn main() -> windows::core::Result<()> {
     let (mut first, mut second) = (number(&mut rest).unwrap_or(82) as u8, number(&mut rest).map(|p| p as u8));
     let state = rest.next().unwrap_or("worn".into());
     let step = number(&mut rest).map(Duration::from_secs);
-    let model = recognize(&name, 0x240404, None).expect("гарнитура узнаётся с любым именем");
+    let model = recognize(&name, 0x240404, None).expect("a headset is recognized by any name");
     let headset = Headset::new(1, name, model);
     let store = Store::at(std::env::current_exe().unwrap().with_file_name("demo.ini"));
 

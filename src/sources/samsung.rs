@@ -1,9 +1,9 @@
-//! Канал Samsung: сообщения, которые Galaxy Buds сами шлют по RFCOMM.
+//! The Samsung channel: messages that Galaxy Buds send over RFCOMM by themselves.
 //!
-//! Кадр: `FD | размер и флаги (u16 LE) | id | данные | CRC16 (LE) | DD`.
-//! Размер занимает младшие 10 бит и считает id, данные и CRC.
-//! У самых первых Galaxy Buds (2019) рамка другая: `FE | тип | размер | ... | EE`.
-//! Мы только читаем: в наушники программа ничего не отправляет.
+//! A frame: `FD | size and flags (u16 LE) | id | data | CRC16 (LE) | DD`.
+//! The size takes the lower 10 bits and counts the id, the data and the CRC.
+//! The very first Galaxy Buds (2019) use another frame: `FE | type | size | ... | EE`.
+//! We only read: the program never sends anything to the headphones.
 
 use crate::status::{Placement, Status, Unit};
 
@@ -13,18 +13,18 @@ const FRAGMENT: u16 = 0x2000;
 const MSG_STATUS: u8 = 0x60;
 const MSG_EXTENDED_STATUS: u8 = 0x61;
 
-/// Что известно о поле «зарядка» у разных моделей.
+/// What is known about the "charging" field of different models.
 #[derive(Clone, Copy, PartialEq)]
 enum Charging {
-    /// Buds2 Pro: есть в обоих сообщениях, проверено на живых.
+    /// Buds2 Pro: present in both messages, checked on a real pair.
     Everywhere,
-    /// Модели от Buds2 и новее: в коротком сообщении место общее, в расширенном у каждой своё.
+    /// Buds2 and newer: the place is common in the short message and differs by model in the extended one.
     ShortOnly,
-    /// Старые модели зарядку не сообщают.
+    /// Old models don't report charging.
     Never,
 }
 
-/// Собирает кадры из потока байтов: границы пакетов RFCOMM с кадрами не совпадают.
+/// Puts frames together from a stream of bytes: RFCOMM packets don't match the frames.
 pub struct Reader {
     buf: Vec<u8>,
     legacy: bool,
@@ -42,7 +42,7 @@ impl Reader {
         Self { buf: Vec::new(), legacy, charging }
     }
 
-    /// Возвращает последнее состояние из пришедших данных, если оно там было.
+    /// Returns the last state from the received data, if there was one.
     pub fn push(&mut self, bytes: &[u8]) -> Option<Status> {
         let (start, end) = if self.legacy { (0xFE, 0xEE) } else { (0xFD, 0xDD) };
         self.buf.extend_from_slice(bytes);
@@ -85,7 +85,7 @@ impl Reader {
     }
 
     fn decode(&self, id: u8, p: &[u8]) -> Option<Status> {
-        // В расширенном сообщении перед зарядом стоит ещё один байт, поэтому всё сдвинуто на 1.
+        // The extended message has one more byte before the charge, so everything is shifted by 1.
         let (shift, charging) = match id {
             MSG_STATUS => (0, p.get(7).copied().filter(|_| self.charging != Charging::Never)),
             MSG_EXTENDED_STATUS => {
@@ -99,11 +99,11 @@ impl Reader {
                 1 => Placement::Worn,
                 2 => Placement::Out,
                 3 | 4 => Placement::InCase,
-                // Первые Galaxy Buds знают только «в ухе» и «не в ухе».
+                // The first Galaxy Buds only know "in the ear" and "not in the ear".
                 _ if self.legacy => Placement::Out,
                 _ => Placement::Offline,
             };
-            // Без поля «зарядка» остаётся место: в кейсе наушник заряжается.
+            // Without the "charging" field the place is what is left: in the case an earbud charges.
             let charging = charging.map_or(placement == Placement::InCase && percent < 100, |c| c & bit != 0);
             Unit { percent: percent.min(100), placement, charging }
         };
@@ -114,7 +114,7 @@ impl Reader {
     }
 }
 
-/// CRC-16/XMODEM по id и данным; в кадре контрольная сумма лежит младшим байтом вперёд.
+/// CRC-16/XMODEM over the id and the data; in the frame its low byte goes first.
 fn crc_ok(body: &[u8]) -> bool {
     let (data, sum) = body.split_at(body.len() - 2);
     crc16(data) == u16::from_le_bytes([sum[0], sum[1]])
@@ -132,9 +132,9 @@ fn crc16(data: &[u8]) -> u16 {
 mod tests {
     use super::*;
 
-    /// Настоящий кадр с Buds2 Pro: левый 98%, правый 100%, оба в ушах.
+    /// A real frame from Buds2 Pro: left 98%, right 100%, both are in.
     const REAL: &str = "fd3300610e046264010111000000b833000047014701030003560001001000010000110201000000000000000000000001000000a128dd";
-    /// Служебная телеметрия, которая идёт вперемешку с состоянием.
+    /// Service telemetry that comes mixed with the state.
     const NOISE: &str = "fd0650c2260101ba49dd";
 
     fn buds(status: &Status) -> [Unit; 2] {
@@ -172,7 +172,7 @@ mod tests {
     #[test]
     fn survives_split_and_noise() {
         let mut stream = hex(NOISE);
-        stream.extend([0x00, 0xFD, 0x05, 0x00]); // мусор с ложным началом кадра
+        stream.extend([0x00, 0xFD, 0x05, 0x00]); // garbage with a false start of a frame
         stream.extend(hex(REAL));
         stream.extend(hex(NOISE));
         let mut reader = Reader::new("Galaxy Buds2 Pro", false);
@@ -190,7 +190,7 @@ mod tests {
 
     #[test]
     fn short_status_reports_case_and_charging() {
-        // Левый в ухе, правый в кейсе и заряжается, кейс 64%.
+        // The left one is in, the right one is charging in the case, the case has 64%.
         let status = Reader::new("Galaxy Buds2 Pro", false).push(&frame(0x60, &[14, 41, 77, 1, 1, 0x13, 64, 0x04])).unwrap();
         let [left, right] = buds(&status);
         assert!(left.worn());
@@ -200,7 +200,7 @@ mod tests {
 
     #[test]
     fn reads_real_short_status() {
-        // Пришло само, когда левый упал до 97%.
+        // Came by itself when the left one dropped to 97%.
         let status = Reader::new("Galaxy Buds2 Pro", false).push(&hex("fd0b406001616301011164002d4add"));
         let status = status.unwrap();
         let [left, right] = buds(&status);
@@ -216,12 +216,12 @@ mod tests {
     #[test]
     fn charging_field_depends_on_the_model() {
         let push = |name, id, payload: &[u8]| buds(&Reader::new(name, false).push(&frame(id, payload)).unwrap());
-        // Buds3: в коротком сообщении верим полю, в расширенном только месту.
+        // Buds3: trust the field in the short message, only the place in the extended one.
         let [left, right] = push("Galaxy Buds3 (12AB)", 0x60, &[4, 41, 77, 1, 1, 0x33, 64, 0x10]);
         assert_eq!((left.charging, right.charging), (true, false));
         let [left, right] = push("Galaxy Buds3 (12AB)", 0x61, &[4, 0, 41, 77, 1, 1, 0x13, 64]);
         assert_eq!((left.charging, right.charging), (false, true));
-        // Buds Live: восьмой байт значит что-то другое.
+        // Buds Live: the eighth byte means something else.
         let [left, _] = push("Galaxy Buds Live (12AB)", 0x60, &[9, 41, 77, 1, 1, 0x11, 64, 0x10]);
         assert!(!left.charging);
     }

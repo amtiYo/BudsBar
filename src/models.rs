@@ -1,35 +1,35 @@
-//! Какие наушники бывают: как выглядят, сколько живут от заряда и как спросить у них проценты.
+//! What headphones there are: what they look like, how long they last and how to ask them for the charge.
 //!
-//! Таблица нужна для рисунка и первого прогноза. Незнакомая модель тоже работает:
-//! заряд для неё берётся у самой Windows, а время программа выучит за пару часов.
+//! The table is for the picture and the first forecast. An unknown model works too:
+//! its charge comes from Windows, and the program learns the time in a couple of hours.
 
 use windows::core::GUID;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Form {
-    /// Капелька без ножки, как Galaxy Buds2 Pro.
+    /// An earbud without a stem, like Galaxy Buds2 Pro.
     Bean,
-    /// С ножкой, как AirPods.
+    /// With a stem, like AirPods.
     Stem,
-    /// Полноразмерные и накладные.
+    /// Over-ear and on-ear.
     OverEar,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CaseShape {
-    /// Квадратная коробочка Samsung, вид сверху.
+    /// A square Samsung box seen from above.
     Square,
-    /// Продолговатый кейс, вид спереди.
+    /// An oblong case seen from the front.
     Pocket,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Channel {
-    /// Свой канал Samsung: каждый процент и положение каждого наушника.
+    /// Samsung's own channel: every percent and the place of each earbud.
     Samsung { service: GUID, legacy: bool },
-    /// AirPods и часть Beats рассылают заряд в эфир шагами по 10%.
+    /// AirPods and some Beats broadcast their charge in steps of 10%.
     Apple,
-    /// Открытый канал Google Fast Pair, а если его нет, то заряд, который видит Windows.
+    /// The open Google Fast Pair channel, and if there is none, the charge that Windows sees.
     Open,
 }
 
@@ -37,7 +37,7 @@ pub enum Channel {
 pub struct Model {
     pub form: Form,
     pub case: CaseShape,
-    /// Паспортное время с шумодавом. Дальше прогноз учится на настоящем расходе.
+    /// Battery life from the specs with noise cancelling. After that the forecast learns from the real drain.
     pub hours: f32,
     pub channel: Channel,
 }
@@ -52,7 +52,7 @@ const FIRST: Channel = Channel::Samsung { service: SAMSUNG_2019, legacy: true };
 
 use Form::{Bean, OverEar, Stem};
 
-/// Samsung: точные названия раньше общих. Каналы разных поколений отличаются.
+/// Samsung: exact names before general ones. The channels differ between generations.
 const GALAXY: &[(&str, Form, f32, Channel)] = &[
     ("buds4 pro", Stem, 6.0, NEW),
     ("buds4", Stem, 5.0, NEW),
@@ -69,7 +69,7 @@ const GALAXY: &[(&str, Form, f32, Channel)] = &[
     ("buds", Bean, 6.0, FIRST),
 ];
 
-/// Apple узнаём по номеру изделия: имя у AirPods каждый задаёт сам.
+/// Apple is recognized by the product id: everyone names their AirPods as they like.
 const APPLE: &[(u16, &str, Form, f32)] = &[
     (0x2002, "airpods", Stem, 5.0),
     (0x200F, "airpods", Stem, 5.0),
@@ -89,7 +89,7 @@ const APPLE: &[(u16, &str, Form, f32)] = &[
     (0x2012, "beats fit pro", Bean, 6.0),
 ];
 
-/// Остальные: часть названия строчными буквами. Первое совпадение выигрывает.
+/// The rest: a part of the name in lower case. The first match wins.
 const OTHERS: &[(&str, Form, f32)] = &[
     // Sony
     ("wf-1000xm3", Bean, 6.0),
@@ -107,13 +107,13 @@ const OTHERS: &[(&str, Form, f32)] = &[
     ("nothing headphone", OverEar, 35.0),
     ("nothing ear", Stem, 5.0),
     ("cmf buds", Stem, 6.0),
-    // Beats на обычном канале
+    // Beats on the regular channel
     ("beats studio buds", Bean, 5.0),
     ("beats solo buds", Bean, 18.0),
     ("powerbeats pro", Bean, 8.0),
     ("beats solo", OverEar, 40.0),
     ("beats studio", OverEar, 24.0),
-    // JBL: TWS у них пишут в названии
+    // JBL: they put TWS into the name
     ("jbl tune buds", Stem, 10.0),
     ("jbl tune beam", Stem, 10.0),
     ("jbl tune flex", Stem, 6.0),
@@ -158,7 +158,7 @@ const OTHERS: &[(&str, Form, f32)] = &[
     ("soundcore space a", Bean, 8.0),
     ("soundcore liberty", Stem, 8.0),
     ("soundcore", Stem, 7.0),
-    // Китайские бренды с ножками
+    // Chinese brands with stems
     ("redmi buds", Stem, 6.0),
     ("xiaomi buds", Stem, 6.0),
     ("mi true wireless", Stem, 5.0),
@@ -183,7 +183,7 @@ const OTHERS: &[(&str, Form, f32)] = &[
     ("baseus", Stem, 6.0),
     ("tozo ht", OverEar, 45.0),
     ("tozo", Bean, 7.0),
-    // Игровые с Bluetooth
+    // Gaming ones with Bluetooth
     ("arctis gamebuds", Bean, 10.0),
     ("arctis", OverEar, 30.0),
     ("barracuda", OverEar, 40.0),
@@ -193,7 +193,7 @@ const OTHERS: &[(&str, Form, f32)] = &[
     ("cloud", OverEar, 60.0),
     ("g435", OverEar, 18.0),
     ("pro x 2", OverEar, 50.0),
-    // Общие слова, если модель неизвестна
+    // Common words, for when the model is unknown
     ("earbuds", Bean, 6.0),
     ("buds", Stem, 6.0),
     ("tws", Stem, 6.0),
@@ -202,34 +202,34 @@ const OTHERS: &[(&str, Form, f32)] = &[
     ("headset", OverEar, 25.0),
 ];
 
-/// Класс Bluetooth-устройства: гарнитура, громкая связь и наушники. Колонки и машины сюда не входят.
+/// Bluetooth device class: headset, hands-free and headphones. Speakers and cars are not included.
 fn worn_on_head(class: u32) -> bool {
     let (major, minor) = (class >> 8 & 0x1F, class >> 2 & 0x3F);
     major == 4 && matches!(minor, 1 | 2 | 6)
 }
 
-/// Возвращает `None`, если это не наушники. `apple` заполнен, когда изготовитель Apple.
+/// Returns `None` if these are not headphones. `apple` is set when Apple is the vendor.
 pub fn recognize(name: &str, class: u32, apple: Option<u16>) -> Option<Model> {
     let name = name.to_lowercase();
     let pocket = |form, hours, channel| Model { form, case: CaseShape::Pocket, hours, channel };
 
     let known = APPLE.iter().find(|a| Some(a.0) == apple);
-    // Без номера берём самую свежую модель с таким именем.
+    // Without the id take the newest model with such a name.
     let known = known.or_else(|| APPLE.iter().filter(|a| name.contains(a.1)).max_by_key(|a| (a.1.len(), a.0)));
     if let Some(&(_, _, form, hours)) = known {
         return Some(pocket(form, hours, Channel::Apple));
     }
-    // «Galaxy» есть и у телефонов, а просто «buds» у половины рынка.
+    // Phones are called "Galaxy" too, and half of the market is just "buds".
     if let Some(model) = name.split_once("galaxy ").map(|(_, rest)| rest) {
         if let Some(&(_, form, hours, channel)) = GALAXY.iter().find(|g| model.starts_with(g.0)) {
             return Some(Model { form, case: CaseShape::Square, hours, channel });
         }
     }
     if let Some(&(_, form, hours)) = OTHERS.iter().find(|o| name.contains(o.0)) {
-        // «JBL TUNE130NC TWS» ничем, кроме хвоста, от накладных не отличается.
+        // Nothing but the tail tells "JBL TUNE130NC TWS" from on-ear headphones.
         let form = if form == OverEar && name.contains("tws") { Stem } else { form };
         let hours = if form == Stem { hours.min(10.0) } else { hours };
-        // Слово вроде «cloud» может оказаться в имени чего угодно, поэтому класс тоже важен.
+        // A word like "cloud" can be in the name of anything, so the class matters too.
         if class == 0 || worn_on_head(class) {
             return Some(pocket(form, hours, Channel::Open));
         }
@@ -261,7 +261,7 @@ mod tests {
 
     #[test]
     fn airpods_are_known_by_number_not_by_name() {
-        let model = recognize("Наушники Тёмы", HEADPHONES, Some(0x200A)).unwrap();
+        let model = recognize("Tom's headphones", HEADPHONES, Some(0x200A)).unwrap();
         assert_eq!((model.form, model.channel), (OverEar, Channel::Apple));
         assert_eq!(recognize("AirPods Pro — Office", HEADPHONES, None).unwrap().hours, 8.0);
         assert_eq!(recognize("AirPods Max", HEADPHONES, None).unwrap().form, OverEar);
@@ -283,7 +283,7 @@ mod tests {
             ("Nothing Ear (2)", Stem),
             ("Pixel Buds Pro", Bean),
             ("MAJOR IV", OverEar),
-            ("что-то незнакомое", OverEar),
+            ("something unknown", OverEar),
         ] {
             assert_eq!(form(name), Some(expected), "{name}");
         }

@@ -1,26 +1,27 @@
-//! Как всё выглядит. Рисует на холсте и возвращает кликабельные области, окон не знает.
+//! What everything looks like. Draws on a canvas and returns clickable areas, knows nothing about windows.
 
 use crate::forecast::BANDS;
 use crate::gfx::{Align, Canvas, Color, Font, Gfx, Rect};
 use crate::icons::{self, Fill};
+use crate::lang::{Lang, fill};
 use crate::models::Form;
 use crate::settings::{SecondLine, Settings};
 use crate::theme::Theme;
-use crate::view::{self, Gauge, Kind, Level, Part, Usage, View};
+use crate::view::{Gauge, Kind, Level, Part, Usage, View};
 
-/// Рисунок наушников целиком: пара или полноразмерные.
+/// The whole picture of the headphones: a pair or over-ear ones.
 fn headset(c: &mut Canvas, v: &View, t: &Theme, color: Color, at: (f32, f32), k: f32) {
     let fills = v.buds.map(|(level, active)| Fill { level, color: if active { color } else { t.faint }, empty: t.faint });
     icons::whole(c, v.form, at, k, fills);
 }
 
-// ---------------------------------------------------------------- виджет на панели
+// ---------------------------------------------------------------- the widget on the taskbar
 
 const PERCENT: Font = Font::text(14.0).bold();
 const SECOND: Font = Font::small(11.0);
 const PAD: f32 = 9.0;
 const GAP: f32 = 8.0;
-/// Капельки шире остальных, поэтому на панели они чуть меньше.
+/// Earbuds without stems are wider than the rest, so on the taskbar they are a bit smaller.
 fn icon_scale(form: Form) -> f32 {
     if form == Form::Bean { 0.9 } else { 1.0 }
 }
@@ -30,10 +31,10 @@ fn icon_size(form: Form) -> (f32, f32) {
     ((icons::whole_width(form) * k).ceil(), icons::HEIGHT * k)
 }
 
-/// Ниже этого две строки не помещаются: в Windows 11 панель можно сделать тонкой.
+/// Two lines don't fit below this: the taskbar can be made thin in Windows 11.
 const TWO_LINES: f32 = 42.0;
 
-/// Сколько места есть у виджета. От полного вида к самому узкому.
+/// How much room the widget has. From the full look to the narrowest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fit {
     Full,
@@ -41,23 +42,23 @@ pub enum Fit {
     Icon,
 }
 
-/// Панель задач, на которой стоит виджет: толщина и направление.
+/// The taskbar under the widget: thickness and direction.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bar {
     pub thickness: f32,
     pub vertical: bool,
 }
 
-/// Строки рядом с иконкой, которые помещаются в этот вид.
+/// The lines next to the icon that fit into this look.
 fn lines<'a>(gfx: &Gfx, v: &'a View, bar: Bar, fit: Fit) -> (Option<String>, Option<&'a str>) {
-    let percent = v.percent.filter(|_| fit != Fit::Icon).map(|p| format!("{p}%"));
+    let percent = v.percent.filter(|_| fit != Fit::Icon).map(|p| gfx.lang.percent(p));
     let second = v.second.as_deref().filter(|_| percent.is_some() && fit == Fit::Full);
-    // На вертикальной панели строка не может быть шире самой панели.
+    // On a vertical taskbar a line can't be wider than the taskbar itself.
     let second = second.filter(|s| !bar.vertical || gfx.width(s, SECOND) <= bar.thickness - 4.0);
     (percent, second)
 }
 
-/// Длина виджета вдоль панели.
+/// Length of the widget along the taskbar.
 pub fn widget_length(gfx: &Gfx, v: &View, bar: Bar, fit: Fit) -> f32 {
     let (percent, second) = lines(gfx, v, bar, fit);
     if bar.vertical {
@@ -66,8 +67,8 @@ pub fn widget_length(gfx: &Gfx, v: &View, bar: Bar, fit: Fit) -> f32 {
     }
     let icon = 2.0 * PAD + icon_size(v.form).0;
     let Some(percent) = percent else { return icon };
-    // Запас под две широкие цифры, чтобы виджет не дёргался на каждом проценте.
-    let first = gfx.width(&percent, PERCENT).max(gfx.width("88%", PERCENT));
+    // Room for two wide digits, so that the widget doesn't twitch on every percent.
+    let first = gfx.width(&percent, PERCENT).max(gfx.width(&gfx.lang.percent(88), PERCENT));
     let second = second.map_or(0.0, |s| gfx.width(s, SECOND));
     let text = match bar.thickness >= TWO_LINES {
         true => first.max(second),
@@ -77,7 +78,7 @@ pub fn widget_length(gfx: &Gfx, v: &View, bar: Bar, fit: Fit) -> f32 {
     icon + GAP + text.ceil()
 }
 
-/// Как сейчас выглядит кнопка под мышкой.
+/// What the button looks like under the mouse now.
 #[derive(Clone, Copy, Default)]
 pub struct Press {
     pub hover: f32,
@@ -89,7 +90,7 @@ pub fn widget(c: &mut Canvas, v: &View, t: &Theme, bar: Bar, fit: Fit, press: Pr
     let length = widget_length(c.gfx(), v, bar, fit);
     let (w, h) = if bar.vertical { (bar.thickness, length) } else { (length, bar.thickness) };
 
-    // Почти прозрачная подложка: полностью прозрачные пиксели пропускают клики насквозь.
+    // An almost transparent base: fully transparent pixels let clicks through.
     c.fill(Rect::new(0.0, 0.0, w, h), 0.0, Color(0.0, 0.0, 0.0, 0.005));
     let inset = if bar.thickness >= TWO_LINES { 4.0 } else { 2.0 };
     let button = match bar.vertical {
@@ -136,13 +137,13 @@ pub fn widget(c: &mut Canvas, v: &View, t: &Theme, bar: Bar, fit: Fit, press: Pr
     }
 }
 
-// ---------------------------------------------------------------- всплывающее окно
+// ---------------------------------------------------------------- the flyout
 
 pub const FLYOUT: (f32, f32) = (340.0, 296.0);
 const MARGIN: f32 = 22.0;
 const RIGHT: f32 = FLYOUT.0 - MARGIN;
 const MID: f32 = FLYOUT.0 / 2.0;
-/// Нижняя полоса с кнопками, как у быстрых настроек Windows 11.
+/// The bar with buttons at the bottom, like in the quick settings of Windows 11.
 const FOOTER: f32 = 48.0;
 const FOOTER_TOP: f32 = FLYOUT.1 - FOOTER;
 const FOOTER_MID: f32 = FLYOUT.1 - FOOTER / 2.0;
@@ -157,14 +158,16 @@ mod glyph {
     pub const PLUS: &str = "\u{E710}";
     pub const VOLUME: &str = "\u{E767}";
     pub const CHART: &str = "\u{E9D2}";
+    pub const LANGUAGE: &str = "\u{E774}";
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
     OpenSettings,
     OpenUsage,
+    OpenLanguages,
     Back,
-    /// Столбик графика: под мышкой показывает свои числа.
+    /// A bar of the chart: shows its own numbers under the mouse.
     Band(usize),
     SecondLine(SecondLine),
     Shorter,
@@ -173,6 +176,8 @@ pub enum Action {
     PlaySignal,
     Autostart,
     HideWhenAway,
+    /// None follows Windows.
+    Language(Option<Lang>),
     CopyReport,
     Quit,
 }
@@ -183,7 +188,7 @@ pub struct Hit {
     pub action: Action,
 }
 
-/// Что сейчас под мышкой и под клавиатурой.
+/// What is under the mouse and under the keyboard now.
 #[derive(Clone, Copy, Default)]
 pub struct Pointer {
     pub hover: Option<Action>,
@@ -191,7 +196,7 @@ pub struct Pointer {
     pub focus: Option<Action>,
 }
 
-/// Кадр окна: рисует и попутно собирает области для кликов.
+/// A frame of the window: draws and collects the areas for clicks along the way.
 struct Page<'a> {
     c: &'a mut Canvas,
     t: &'a Theme,
@@ -225,7 +230,7 @@ impl Page<'_> {
     fn toggle(&mut self, y: f32, on: f32, action: Action) {
         let t = *self.t;
         let track = Rect::new(RIGHT - 40.0, y - 10.0, 40.0, 20.0);
-        // Кликается вся строка, а не только сам переключатель.
+        // The whole row can be clicked, not only the switch.
         self.hits.push(Hit { rect: Rect::new(MARGIN, y - 17.0, RIGHT - MARGIN, 34.0), action });
         self.c.fill(track, 10.0, t.accent.fade(on));
         self.c.stroke(track, 10.0, 1.0, t.muted.fade(1.0 - on));
@@ -290,13 +295,13 @@ pub fn main_page(c: &mut Canvas, v: &View, t: &Theme, name: &str, pointer: Point
     p.c.text(name, CAPTION, MARGIN, 25.0, Align::Left, t.muted);
     p.c.text(&v.title, Font::display(26.0), MARGIN, 53.0, Align::Left, t.text);
     p.c.text(&v.detail, BODY, MARGIN, 83.0, Align::Left, t.muted);
-    // Не акцентный цвет: у кого-то он оранжевый или красный и выглядел бы как предупреждение.
+    // Not the accent color: for some it is orange or red and would look like a warning.
     let color = t.level_fill(v.level, t.good_fill);
     gauge(p.c, t, Rect::new(MARGIN, 107.0, RIGHT - MARGIN, 8.0), games, color);
 
     let column = (RIGHT - MARGIN) / v.parts.len().max(1) as f32;
     for (i, part) in v.parts.iter().enumerate() {
-        // Снятый серый, как и на панели. Исключение: сняты оба, а заряда мало, тогда цвет зовёт зарядить.
+        // An earbud that is out is gray, as on the taskbar. Unless both are out with a low charge: then the color calls to charge.
         let color = if part.idle && (v.worn || v.level == Level::Resting) { t.faint } else { t.level_fill(v.level, t.text) };
         item(p.c, t, v.form, part, color, MARGIN + column * (i as f32 + 0.5));
     }
@@ -306,7 +311,7 @@ pub fn main_page(c: &mut Canvas, v: &View, t: &Theme, name: &str, pointer: Point
 fn item(c: &mut Canvas, t: &Theme, form: Form, part: &Part, headset_color: Color, x: f32) {
     let color = match part.kind {
         _ if part.charging => t.good_fill,
-        // Кейс здесь справочно, главное наушники.
+        // The case is here for reference, the headphones are what matters.
         Kind::Case(_) => t.muted,
         _ => headset_color,
     };
@@ -318,16 +323,16 @@ fn item(c: &mut Canvas, t: &Theme, form: Form, part: &Part, headset_color: Color
         Kind::Whole => icons::whole(c, form, (x - icons::whole_width(form) * K / 2.0, TOP), K, [fill; 2]),
         side => icons::bud(c, form, side == Kind::Right, (x - icons::width(form) * K / 2.0, TOP), K, fill),
     }
-    let percent = part.percent.map_or("–".into(), |p| format!("{p}%"));
+    let percent = part.percent.map_or("–".into(), |p| c.lang().percent(p));
     c.text(&percent, Font::text(15.0).bold(), x, TOP + 63.0, Align::Center, t.text);
     c.text(part.caption, CAPTION, x, TOP + 83.0, Align::Center, t.muted);
 }
 
-/// Шкала, разрезанная на игры: сколько целых кусков залито, на столько игр и хватит.
-/// Хвост, которого на целую игру мало, бледнее. Если кроме хвоста ничего нет, он яркий.
+/// The bar cut into games: it is enough for as many games as there are filled whole pieces.
+/// The tail that is not enough for a whole game is paler. If there is nothing but the tail, it is bright.
 fn gauge(c: &mut Canvas, t: &Theme, r: Rect, gauge: Gauge, color: Color) {
     const CUT: f32 = 3.0;
-    // Полноразмерным хватает и на сорок игр: такие мелкие куски уже не сосчитать.
+    // Over-ear headphones can last for forty games: such small pieces can't be counted.
     let (cells, left) = match gauge.cells {
         n @ 0..=13 => (n.max(1), gauge.left),
         n => (1, gauge.left / n as f32),
@@ -346,21 +351,22 @@ fn gauge(c: &mut Canvas, t: &Theme, r: Rect, gauge: Gauge, color: Color) {
     }
 }
 
-/// График расхода. По ширине заряд от полного к пустому, по высоте время, за которое уходит каждый десяток.
-/// Время, а не проценты в час: так площадь столбиков и есть срок жизни, а обрыв в конце виден сразу.
-/// `grow` от 0 до 1: столбики вырастают слева направо.
+/// The drain chart. Across goes the charge from full to empty, up goes the time each ten percent takes.
+/// Time and not percent an hour: this way the area of the bars is the battery life, and a cliff at the end stands out.
+/// `grow` from 0 to 1: the bars grow from left to right.
 pub fn usage_page(c: &mut Canvas, usage: &Usage, t: &Theme, pointer: Pointer, grow: f32) -> Vec<Hit> {
+    let lang = c.lang();
     let mut p = Page { c, t, pointer, hits: Vec::new() };
-    p.header("Сколько держатся каждые 10%");
+    p.header(lang.usage_title);
     let chosen = [pointer.hover, pointer.focus].into_iter().flatten().find_map(|a| match a {
         Action::Band(band) => Some(band),
         _ => None,
     });
     p.footer();
-    p.c.text(&usage.note(chosen), CAPTION, MARGIN, FOOTER_MID, Align::Left, t.muted);
+    p.c.text(&usage.note(chosen, lang), CAPTION, MARGIN, FOOTER_MID, Align::Left, t.muted);
 
-    // Легенда и подробности сразу: числа меняются на месте, всплывающие подсказки не нужны.
-    p.c.text(&Usage::range(chosen), CAPTION, MARGIN, 61.0, Align::Left, t.muted);
+    // The legend and the details in one: the numbers change in place, no tooltips needed.
+    p.c.text(&Usage::range(chosen, lang), CAPTION, MARGIN, 61.0, Align::Left, t.muted);
     let inks = [t.text, t.text.fade(0.5)];
     let several = usage.batteries.len() > 1;
     for (i, (battery, ink)) in usage.batteries.iter().zip(inks).enumerate() {
@@ -370,7 +376,7 @@ pub fn usage_page(c: &mut Canvas, usage: &Usage, t: &Theme, pointer: Pointer, gr
             x += 14.0;
         }
         x += p.c.text(battery.name, CAPTION, x, 83.0, Align::Left, t.muted) + 7.0;
-        let time = view::duration(battery.minutes(chosen), "мин");
+        let time = lang.duration(battery.minutes(chosen));
         p.c.text(&time, BODY.bold(), x, 82.5, Align::Left, t.text);
     }
 
@@ -406,8 +412,8 @@ pub fn usage_page(c: &mut Canvas, usage: &Usage, t: &Theme, pointer: Pointer, gr
     let step = [5.0, 10.0, 20.0, 30.0, 60.0, 120.0, 180.0, 300.0, 600.0].into_iter().find(|s| longest / s < 3.0);
     for minutes in step.iter().flat_map(|s| [*s, 2.0 * s]).filter(|m| *m <= longest) {
         let y = p.c.snap(BASE - height(minutes));
-        p.c.text(&view::duration(minutes, "мин"), CAPTION, RIGHT, y, Align::Right, t.muted);
-        // Столбики полупрозрачные, и линия под ними просвечивала бы: ведём её только по свободным местам.
+        p.c.text(&lang.duration(minutes), CAPTION, RIGHT, y, Align::Right, t.muted);
+        // The bars are translucent, and a line under them would show through: draw it only in the gaps.
         let mut from = MARGIN;
         for &(x, ..) in bars.iter().filter(|(_, h, measured, _)| *measured && BASE - h < y + 1.0) {
             p.c.fill(Rect::new(from, y, x - from, 1.0), 0.0, t.line);
@@ -416,7 +422,7 @@ pub fn usage_page(c: &mut Canvas, usage: &Usage, t: &Theme, pointer: Pointer, gr
         p.c.fill(Rect::new(from, y, MARGIN + plot - from, 1.0), 0.0, t.line);
     }
     for (x, h, measured, ink) in bars {
-        // Скруглён только верх: низ стоит на оси, лишнее срезано.
+        // Only the top is rounded: the bottom stands on the axis, the rest is cut off.
         let bar = Rect::new(x, BASE - h, width, h + 4.0);
         p.c.clipped(Rect::new(x, BASE - h, width, h), |c| match measured {
             true => c.fill(bar, 3.0, ink),
@@ -424,15 +430,15 @@ pub fn usage_page(c: &mut Canvas, usage: &Usage, t: &Theme, pointer: Pointer, gr
         });
     }
     p.c.fill(Rect::new(MARGIN, BASE, plot, 1.0), 0.0, t.faint);
-    for (text, x, align) in
-        [("100%", MARGIN, Align::Left), ("50%", MARGIN + plot / 2.0, Align::Center), ("0%", MARGIN + plot, Align::Right)]
+    for (percent, x, align) in
+        [(100, MARGIN, Align::Left), (50, MARGIN + plot / 2.0, Align::Center), (0, MARGIN + plot, Align::Right)]
     {
-        p.c.text(text, CAPTION, x, BASE + 14.0, align, t.muted);
+        p.c.text(&lang.percent(percent), CAPTION, x, BASE + 14.0, align, t.muted);
     }
     p.hits
 }
 
-/// Положения переключателей от 0 до 1: анимирует их окно.
+/// Positions of the switches from 0 to 1: the window animates them.
 #[derive(Clone, Copy, Default)]
 pub struct Toggles {
     pub signal: f32,
@@ -440,54 +446,161 @@ pub struct Toggles {
     pub hide: f32,
 }
 
-/// `copied`: отчёт только что попал в буфер обмена.
+/// `copied`: the report has just got to the clipboard.
 pub fn settings_page(
     c: &mut Canvas, s: &Settings, on: Toggles, copied: bool, t: &Theme, pointer: Pointer,
 ) -> Vec<Hit> {
+    let lang = c.lang();
     let mut p = Page { c, t, pointer, hits: Vec::new() };
-    p.header("Настройки");
+    p.header(lang.settings);
+    p.icon_button(glyph::LANGUAGE, (RIGHT - 9.0, 28.0), Action::OpenLanguages);
 
     let row = |i: usize| 70.0 + i as f32 * 38.0;
     let y = row(0);
-    p.label("Под процентами", y);
+    p.label(lang.second_line, y);
     let option = |name, line| (name, Action::SecondLine(line), s.second_line == line);
     p.segments(
         y,
         &[
-            option("Игры", SecondLine::Matches),
-            option("Время", SecondLine::Time),
-            option("Нет", SecondLine::Nothing),
+            option(lang.show_games, SecondLine::Matches),
+            option(lang.show_time, SecondLine::Time),
+            option(lang.show_nothing, SecondLine::Nothing),
         ],
     );
 
     let y = row(1);
-    p.label("Длина игры", y);
+    p.label(lang.game_length, y);
     p.icon_button(glyph::MINUS, (RIGHT - 114.0, y), Action::Shorter);
-    p.c.text(&format!("{} мин", s.match_minutes), BODY, RIGHT - 65.0, y, Align::Center, t.text);
+    p.c.text(&fill(lang.minutes, [("m", &s.match_minutes.to_string())]), BODY, RIGHT - 65.0, y, Align::Center, t.text);
     p.icon_button(glyph::PLUS, (RIGHT - 16.0, y), Action::Longer);
 
     let y = row(2);
-    p.label("Звук при низком заряде", y);
+    p.label(lang.low_sound, y);
     p.toggle(y, on.signal, Action::Signal);
     p.icon_button(glyph::VOLUME, (RIGHT - 64.0, y), Action::PlaySignal);
 
     let y = row(3);
-    p.label("Запускать вместе с Windows", y);
+    p.label(lang.autostart, y);
     p.toggle(y, on.autostart, Action::Autostart);
 
     let y = row(4);
-    p.label("Скрывать без наушников", y);
+    p.label(lang.hide_when_away, y);
     p.toggle(y, on.hide, Action::HideWhenAway);
 
     p.footer();
-    let [quit, report] = ["Закрыть BudsBar", "Скопировать отчёт"];
-    let [quit_width, report_width] = [quit, report].map(|s| p.c.measure(s, CAPTION).ceil());
+    let [quit_width, report_width] = [lang.quit, lang.copy_report].map(|s| p.c.measure(s, CAPTION).ceil());
     let mut link = |text: &str, x: f32, width: f32, action| {
         p.button(Rect::new(x - 10.0, FOOTER_MID - 16.0, width + 20.0, 32.0), action);
         p.c.text(text, CAPTION, x + width / 2.0, FOOTER_MID, Align::Center, t.text);
     };
-    link(quit, MARGIN, quit_width, Action::Quit);
-    // Ширина не зависит от надписи: кнопка не прыгает, когда та меняется.
-    link(if copied { "Скопировано" } else { report }, RIGHT - report_width, report_width, Action::CopyReport);
+    link(lang.quit, MARGIN, quit_width, Action::Quit);
+    // The width doesn't depend on the label: the button doesn't jump when it changes.
+    link(if copied { lang.copied } else { lang.copy_report }, RIGHT - report_width, report_width, Action::CopyReport);
     p.hits
+}
+
+/// The list of languages, each in its own words: whoever opened it by accident will find the way back.
+pub fn language_page(c: &mut Canvas, s: &Settings, t: &Theme, pointer: Pointer) -> Vec<Hit> {
+    const ROWS: usize = 7;
+    const HEIGHT: f32 = 31.0;
+    let lang = c.lang();
+    let mut p = Page { c, t, pointer, hits: Vec::new() };
+    p.header(lang.language);
+    let width = (RIGHT - MARGIN + 20.0 - 4.0) / 2.0;
+    let options = [None].into_iter().chain(Lang::all().map(Some));
+    for (i, option) in options.enumerate() {
+        let x = MARGIN - 10.0 + (i / ROWS) as f32 * (width + 4.0);
+        let rect = Rect::new(x, 57.0 + (i % ROWS) as f32 * (HEIGHT + 1.0), width, HEIGHT);
+        if s.language == option {
+            p.c.fill(rect, 4.0, t.hover);
+            p.c.fill(Rect::new(x, rect.y + 8.0, 3.0, HEIGHT - 16.0), 1.5, t.accent);
+        }
+        p.button(rect, Action::Language(option));
+        let name = option.map_or(lang.same_as_windows, |l| l.name);
+        p.c.text(name, BODY, x + 12.0, rect.y + HEIGHT / 2.0, Align::Left, t.text);
+    }
+    p.hits
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Room for a text next to what stands in the same row.
+    #[test]
+    fn every_language_fits() {
+        let mut gfx = Gfx::new(Lang::ENGLISH).unwrap();
+        // Without the Windows 11 fonts the widths mean nothing: the test server runs Windows Server.
+        if !gfx.has_font(BODY) {
+            return;
+        }
+        let whole = RIGHT - MARGIN;
+        let mut wide = Vec::new();
+        for lang in Lang::all() {
+            gfx.lang = lang;
+            let mut check = |text: &str, font: Font, room: f32| {
+                let width = gfx.width(text, font);
+                if width > room {
+                    wide.push(format!("{} {width:.0} > {room:.0}: {text}", lang.tag));
+                }
+            };
+            let title = Font::display(26.0);
+            let time = lang.duration(9.0 * 60.0 + 59.0);
+            let about = fill(lang.about, [("n", &time)]);
+            let rate = fill(lang.about, [("n", &lang.percent(format!("8{}8", lang.decimal)))]);
+            for text in [lang.enough_for_one, lang.not_enough, lang.charging, lang.taken_off, lang.in_case] {
+                check(text, title, whole);
+            }
+            check(&lang.count(lang.enough, 48), title, whole);
+            for text in [lang.connecting, lang.unknown, lang.away] {
+                check(text, Font::display(20.0), whole);
+            }
+            let detail = [
+                fill(lang.left_until, [("time", &about), ("clock", "10:08 PM")]),
+                fill(lang.charge_soon, [("time", &lang.duration(59.0))]),
+                fill(lang.enough_with_time, [("enough", &lang.count(lang.enough, 28)), ("time", &about)]),
+                fill(lang.last_seen, [("percent", &lang.percent(88)), ("ago", &lang.ago(59.0 * 60.0))]),
+                lang.count(lang.already, 48),
+            ];
+            detail.iter().for_each(|text| check(text, BODY, whole));
+            for text in [lang.charge_while_off, lang.already_for_one, lang.not_yet, lang.connecting_hint] {
+                check(text, BODY, whole);
+            }
+            [lang.unknown_hint, lang.away_hint].iter().for_each(|text| check(text, BODY, whole));
+
+            // Two buttons stand to the right of the drain.
+            for text in [lang.drain, lang.usual_drain] {
+                check(&fill(text, [("rate", &rate)]), CAPTION, whole - 72.0);
+            }
+            check(&fill(lang.case_was, [("percent", &lang.percent(88))]), CAPTION, whole - 72.0);
+            let both = fill(lang.two_rates, [("left", &lang.percent(28)), ("right", &lang.percent(28))]);
+            let notes = [&*fill(lang.drain, [("rate", &both)]), lang.little_data, lang.empty_bar, lang.from_specs];
+            notes.iter().for_each(|text| check(text, CAPTION, whole));
+            for text in [lang.left_bud, lang.right_bud, lang.case, lang.bud_charging, lang.bud_out, lang.bud_in_case] {
+                check(text, CAPTION, whole / 3.0 - 6.0);
+            }
+            check(lang.bud_offline, CAPTION, whole / 3.0 - 6.0);
+            for (name, time) in [(lang.left_bud, &time), (lang.right_bud, &time)] {
+                let name = gfx.width(name, CAPTION) + 21.0;
+                check(time, BODY.bold(), whole / 2.0 - name - 3.0);
+            }
+            check(&lang.duration(20.0), CAPTION, 42.0);
+
+            let header = Font::text(15.0).bold();
+            check(lang.usage_title, header, whole - 34.0);
+            [lang.settings, lang.language].iter().for_each(|text| check(text, header, whole - 70.0));
+            let options = [lang.show_games, lang.show_time, lang.show_nothing];
+            let segments: f32 = options.iter().map(|o| gfx.width(o, BODY).ceil() + 22.0).sum();
+            check(lang.second_line, BODY, whole - segments - 12.0);
+            check(lang.game_length, BODY, whole - 140.0);
+            check(&fill(lang.minutes, [("m", "88")]), BODY, 62.0);
+            check(lang.low_sound, BODY, whole - 88.0);
+            [lang.autostart, lang.hide_when_away].iter().for_each(|text| check(text, BODY, whole - 52.0));
+            check(lang.copied, CAPTION, gfx.width(lang.copy_report, CAPTION).ceil());
+            check(lang.quit, CAPTION, whole - 28.0 - gfx.width(lang.copy_report, CAPTION));
+            let column = (whole + 16.0) / 2.0 - 20.0;
+            [lang.name, lang.same_as_windows].iter().for_each(|text| check(text, BODY, column));
+        }
+        assert!(wide.is_empty(), "\n{}", wide.join("\n"));
+    }
 }

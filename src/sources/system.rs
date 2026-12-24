@@ -1,23 +1,23 @@
-//! Что про наушники знает сама Windows. Заряд ей сообщают почти все модели с микрофоном:
-//! это часть обычного профиля гарнитуры. Одно число на оба наушника, зато без своего протокола.
+//! What Windows itself knows about the headphones. Almost every model with a microphone tells it the charge:
+//! that is a part of the regular headset profile. One number for both earbuds, but no protocol of its own.
 
 use windows::Win32::Devices::DeviceAndDriverInstallation::*;
 use windows::Win32::Devices::Properties::{DEVPROP_TYPE_BYTE, DEVPROPTYPE};
 use windows::Win32::Foundation::DEVPROPKEY;
 use windows::core::{GUID, HSTRING, w};
 
-/// Свойство, из которого берут проценты Параметры Windows.
+/// The property that Windows Settings take the percentage from.
 const BATTERY: DEVPROPKEY =
     DEVPROPKEY { fmtid: GUID::from_u128(0x104ea319_6ee2_4701_bd47_8ddbf425bbe5), pid: 2 };
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct Known {
     pub battery: Option<u8>,
-    /// Номер изделия, если изготовитель Apple.
+    /// The product id, if Apple is the vendor.
     pub apple: Option<u16>,
 }
 
-/// Собирает сведения со всех записей устройства: у каждого профиля Bluetooth она своя.
+/// Collects data from all records of a device: every Bluetooth profile has its own.
 pub fn look(address: u64) -> Known {
     let address = format!("{address:012X}");
     let mut known = Known::default();
@@ -57,7 +57,7 @@ fn battery(id: &str) -> Option<u8> {
     }
 }
 
-/// `VID&0001004C_PID&2014`: первые четыре цифры говорят, кто выдал номер (1 Bluetooth SIG, 2 USB).
+/// `VID&0001004C_PID&2014`: the first four digits tell who issued the number (1 Bluetooth SIG, 2 USB).
 fn apple_product(id: &str) -> Option<u16> {
     let vendor = id.split_once("VID&")?.1.get(..8)?;
     let product = id.split_once("PID&")?.1.get(..4)?;

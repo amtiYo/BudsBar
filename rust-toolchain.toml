@@ -1,4 +1,4 @@
-# Сборка gnullvm: линкер идёт вместе с Rust, Visual Studio и Windows SDK не нужны.
+# The gnullvm build: the linker comes with Rust, no Visual Studio or Windows SDK needed.
 [toolchain]
 channel = "stable-x86_64-pc-windows-gnullvm"
 profile = "minimal"

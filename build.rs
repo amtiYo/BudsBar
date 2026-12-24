@@ -1,7 +1,7 @@
-//! Вшивает в exe иконку, версию и манифест.
+//! Puts the icon, the version and the manifest into the exe.
 //!
-//! Обычно это делает rc.exe из Windows SDK. Здесь SDK не нужен: скрипт сам пишет объектный
-//! файл COFF с секцией .rsrc, а линкер подхватывает его как любой другой.
+//! Usually rc.exe from the Windows SDK does this. No SDK is needed here: the script writes a COFF object
+//! file with a .rsrc section by itself, and the linker takes it like any other.
 
 use std::path::PathBuf;
 
@@ -38,17 +38,17 @@ struct Resource {
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=assets/budsbar.ico");
-    let mut resources = icon(&std::fs::read("assets/budsbar.ico").expect("иконка"));
+    let mut resources = icon(&std::fs::read("assets/budsbar.ico").expect("the icon"));
     resources.push(Resource { kind: RT_VERSION, id: 1, data: version() });
     resources.push(Resource { kind: RT_MANIFEST, id: 1, data: MANIFEST.into() });
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("resources.o");
     std::fs::write(&out, object(&resources)).unwrap();
     println!("cargo:rustc-link-arg-bins={}", out.display());
-    // Без manifest Windows не даёт прозрачное дочернее окно, так что примеру demo он тоже нужен.
+    // Without the manifest Windows refuses a transparent child window, so the demo example needs it too.
     println!("cargo:rustc-link-arg-examples={}", out.display());
 }
 
-/// Делит ico на отдельные картинки и список, который на них ссылается.
+/// Splits the ico into separate pictures and the list that refers to them.
 fn icon(ico: &[u8]) -> Vec<Resource> {
     let count = u16::from_le_bytes([ico[4], ico[5]]) as usize;
     let mut group = ico[..6].to_vec();
@@ -75,7 +75,7 @@ fn version() -> Vec<u8> {
         fixed.extend(v.to_le_bytes());
     }
     let text = std::env::var("CARGO_PKG_VERSION").unwrap();
-    // FileDescription виден в Диспетчере задач и в списке автозапуска.
+    // Task Manager and the list of startup apps show FileDescription.
     let strings: Vec<u8> = [
         ("FileDescription", "BudsBar"),
         ("ProductName", "BudsBar"),
@@ -108,7 +108,7 @@ fn join(first: Vec<u8>, second: Vec<u8>) -> Vec<u8> {
     out
 }
 
-/// Узел VERSIONINFO: длина, размер значения, тип, имя, значение, вложенные узлы.
+/// A VERSIONINFO node: length, value size, type, name, value, nested nodes.
 fn block(key: &str, text: bool, value: &[u8], children: &[u8]) -> Vec<u8> {
     let length = if text { value.len() / 2 } else { value.len() };
     let mut out = vec![0, 0];
@@ -125,7 +125,7 @@ fn block(key: &str, text: bool, value: &[u8], children: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Дерево ресурсов (тип, номер, язык) и данные в одной секции объектного файла.
+/// The resource tree (type, id, language) and the data in one section of an object file.
 fn object(resources: &[Resource]) -> Vec<u8> {
     let mut kinds: Vec<u32> = resources.iter().map(|r| r.kind).collect();
     kinds.sort();
@@ -166,7 +166,7 @@ fn object(resources: &[Resource]) -> Vec<u8> {
             names.extend(entry(r.id, langs_at + index * (DIR + ENTRY), true));
             langs.extend(dir(1));
             langs.extend(entry(RUSSIAN, leaves_at + index * LEAF, false));
-            // Адрес данных известен только линкеру, поэтому на него идёт релокация.
+            // Only the linker knows the address of the data, hence the relocation.
             relocations.push((leaves_at + index * LEAF) as u32);
             leaves.extend(((data_at + data.len()) as u32).to_le_bytes());
             leaves.extend((r.data.len() as u32).to_le_bytes());
@@ -181,10 +181,10 @@ fn object(resources: &[Resource]) -> Vec<u8> {
     let symbols_at = relocations_at + relocations.len() * 10;
     let mut out = Vec::new();
     out.extend(0x8664u16.to_le_bytes()); // x86-64
-    out.extend(1u16.to_le_bytes()); // секций
+    out.extend(1u16.to_le_bytes()); // sections
     out.extend(0u32.to_le_bytes());
     out.extend((symbols_at as u32).to_le_bytes());
-    out.extend(1u32.to_le_bytes()); // символов
+    out.extend(1u32.to_le_bytes()); // symbols
     out.extend(0u32.to_le_bytes());
 
     out.extend(b".rsrc\0\0\0");
@@ -195,19 +195,19 @@ fn object(resources: &[Resource]) -> Vec<u8> {
     out.extend(0u32.to_le_bytes());
     out.extend((relocations.len() as u16).to_le_bytes());
     out.extend(0u16.to_le_bytes());
-    out.extend(0x4030_0040u32.to_le_bytes()); // данные, чтение, выравнивание 4
+    out.extend(0x4030_0040u32.to_le_bytes()); // data, read, align 4
 
     out.extend(section);
     for at in relocations {
         out.extend(at.to_le_bytes());
         out.extend(0u32.to_le_bytes());
-        out.extend(3u16.to_le_bytes()); // адрес относительно начала образа
+        out.extend(3u16.to_le_bytes()); // address relative to the start of the image
     }
     out.extend(b".rsrc\0\0\0");
     out.extend(0u32.to_le_bytes());
     out.extend(1u16.to_le_bytes());
     out.extend(0u16.to_le_bytes());
     out.extend([3, 0]); // static
-    out.extend(4u32.to_le_bytes()); // пустая таблица строк
+    out.extend(4u32.to_le_bytes()); // empty string table
     out
 }

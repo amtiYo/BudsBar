@@ -1,20 +1,22 @@
-//! Рисует все состояния интерфейса в файлы, чтобы проверять дизайн без живых окон.
-//!   cargo run --example snapshot -- <папка>
+//! Draws every state of the interface into files, to check the design without live windows.
+//!   cargo run --example snapshot -- <folder> [language]
 
 use budsbar::forecast::Forecast;
 use budsbar::gfx::{Canvas, Color, Gfx};
+use budsbar::lang::Lang;
 use budsbar::models::recognize;
 use budsbar::settings::{SecondLine, Seen, Settings};
 use budsbar::status::{Placement, Status, Unit};
 use budsbar::theme::Theme;
 use budsbar::ui::{Bar, Fit, Press};
 use budsbar::view::{Looks, Waiting};
-use budsbar::{ui, view};
+use budsbar::{shell, ui, view};
 use std::path::Path;
 
 fn main() -> windows::core::Result<()> {
     let dir = std::env::args().nth(1).unwrap_or(".".into());
-    let gfx = Gfx::new()?;
+    let lang = std::env::args().nth(2).map_or(Lang::ENGLISH, |tag| Lang::find(&tag).expect("a language from src/lang"));
+    let gfx = Gfx::new(lang)?;
     let worn = |percent| Unit { percent, placement: Placement::Worn, charging: false };
     let in_case = |percent| Unit { percent, placement: Placement::InCase, charging: true };
     let out = |percent| Unit { percent, placement: Placement::Out, charging: false };
@@ -45,7 +47,7 @@ fn main() -> windows::core::Result<()> {
 
     for dark in [false, true] {
         let theme = Theme::new(dark, None);
-        // Цвет, который получается на экране, когда подложка ложится на размытый фон.
+        // The color on the screen once the sheet lies on the blurred background.
         let (panel, blur) = if dark { (0x1C1C1C, 0x2C2C2C) } else { (0xE6E6F0, 0xE0E0E0) };
         let sheet = Color::hex(blur, 1.0).mix(Color(theme.sheet.0, theme.sheet.1, theme.sheet.2, 1.0), theme.sheet.3);
         let suffix = if dark { "dark" } else { "light" };
@@ -55,6 +57,7 @@ fn main() -> windows::core::Result<()> {
                 let settings = Settings { second_line: line, ..Default::default() };
                 let forecast = Forecast::new(model.hours, Default::default());
                 let v = view::build(&view::Input {
+                    lang,
                     looks: Looks { form: model.form, case: model.case },
                     waiting: *waiting,
                     status: status.as_ref(),
@@ -65,6 +68,7 @@ fn main() -> windows::core::Result<()> {
                     settings: &settings,
                     now: 900.0,
                     clock: 16.0 * 60.0 + 20.0,
+                    tell: shell::time_of_day,
                 });
                 let bars = [("", 48.0, false), ("-thin", 32.0, false), ("-side", 56.0, true)];
                 for (shape, thickness, vertical) in bars {
@@ -88,7 +92,7 @@ fn main() -> windows::core::Result<()> {
                 }
             }
         }
-        // График: выученный не до конца, полный, только паспорт, одна батарея и середина анимации.
+        // The chart: partly learned, complete, specs only, one battery, and the middle of the animation.
         let real = "0/0 6/0.178 20/1.192 10/0.8 14/1.075 23/1.711 26.5/2 24.9/2 32.4/2 21/1.394";
         let other = "7/0.094 0/0 8/0.608 10/0.703 15/1.089 29.8/2 26/2 26.4/2 31/1.906 22/1.322";
         let full = "40/0.6 40/1.1 38/2 28/2 27/2 27/2 26/2 26/2 29/2 31/2";
@@ -109,9 +113,9 @@ fn main() -> windows::core::Result<()> {
             let forecast = Forecast::new(model.hours, curves.map(budsbar::settings::parse_curve));
             let status = if model_name == MINE { Status::pair(worn(82), worn(81), None) } else { Status::whole(70) };
             let v = view::build(&view::Input {
-                looks: Looks { form: model.form, case: model.case }, waiting: Waiting::Away,
+                lang, looks: Looks { form: model.form, case: model.case }, waiting: Waiting::Away,
                 status: Some(&status), estimate: forecast.estimate(&status, 0.0), case: Some(64),
-                last_seen: None, forecast: &forecast, settings: &Settings::default(), now: 0.0, clock: 980.0,
+                last_seen: None, forecast: &forecast, settings: &Settings::default(), now: 0.0, clock: 980.0, tell: shell::time_of_day,
             });
             let pointer = ui::Pointer { hover: band.map(ui::Action::Band), ..Default::default() };
             let mut c = flyout(&gfx)?;
@@ -125,8 +129,12 @@ fn main() -> windows::core::Result<()> {
             ui::settings_page(c, &Settings::default(), on, false, &theme, pointer);
         });
         save(&c, &dir, &format!("flyout-settings-{suffix}"));
+        let mut c = flyout(&gfx)?;
+        let pointer = ui::Pointer { hover: Some(ui::Action::Language(Lang::find("ja"))), ..Default::default() };
+        c.paint(sheet, |c| drop(ui::language_page(c, &Settings::default(), &theme, pointer)));
+        save(&c, &dir, &format!("flyout-languages-{suffix}"));
     }
-    // Контрастная тема «Ночное небо» из Windows 11.
+    // The "Night sky" contrast theme from Windows 11.
     let hex = |rgb| Color::hex(rgb, 1.0);
     let theme = Theme::contrast(hex(0x000000), hex(0xFFFFFF), hex(0xD6B4FD), hex(0x2B2B2B), hex(0x8080FF));
     let status = Status::pair(worn(80), worn(64), None);
@@ -134,9 +142,9 @@ fn main() -> windows::core::Result<()> {
     let forecast = Forecast::default();
     let settings = Settings::default();
     let v = view::build(&view::Input {
-        looks: Looks { form: model.form, case: model.case }, waiting: Waiting::Away,
+        lang, looks: Looks { form: model.form, case: model.case }, waiting: Waiting::Away,
         status: Some(&status), estimate: forecast.estimate(&status, 0.0), case: Some(64),
-        last_seen: None, forecast: &forecast, settings: &settings, now: 0.0, clock: 980.0,
+        last_seen: None, forecast: &forecast, settings: &settings, now: 0.0, clock: 980.0, tell: shell::time_of_day,
     });
     let mut c = flyout(&gfx)?;
     c.paint(theme.sheet, |c| drop(ui::main_page(c, &v, &theme, MINE, ui::Pointer::default())));
@@ -154,7 +162,7 @@ fn flyout(gfx: &Gfx) -> windows::core::Result<Canvas> {
     Canvas::new(gfx, (ui::FLYOUT.0 * scale) as i32, (ui::FLYOUT.1 * scale) as i32, scale)
 }
 
-/// BMP с 32 битами: заголовок и сырые пиксели, кодек не нужен.
+/// A 32-bit BMP: a header and raw pixels, no codec needed.
 fn save(c: &Canvas, dir: &str, name: &str) {
     let pixels = c.pixels();
     let mut out = Vec::from(*b"BM");

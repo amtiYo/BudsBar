@@ -1,4 +1,4 @@
-# Линкер и рантайм берём из самого тулчейна.
+# The linker and the runtime come with the toolchain itself.
 [build]
 target = "x86_64-pc-windows-gnullvm"
 

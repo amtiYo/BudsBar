@@ -1,9 +1,9 @@
-//! Состояние наушников, одинаковое для всех моделей и источников.
+//! The state of the headphones, the same for all models and sources.
 
-/// Номер места, у которого своя батарея и своя кривая разряда.
+/// The number of a place that has its own battery and its own discharge curve.
 pub const LEFT: usize = 0;
 pub const RIGHT: usize = 1;
-/// Полноразмерные или те, что сообщают один процент на оба наушника.
+/// Over-ear headphones, or a pair that reports one percentage for both.
 pub const WHOLE: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,9 +42,9 @@ pub enum Charge {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Status {
     pub charge: Charge,
-    /// Последний заряд кейса, который знают наушники. Приходит не всегда.
+    /// The last charge of the case that the headphones know. Doesn't always come.
     pub case: Option<u8>,
-    /// С какой точностью источник сообщает заряд: по одному проценту или, например, по десять.
+    /// How precise the source is: one percent, or for example ten.
     pub step: u8,
 }
 
@@ -58,7 +58,7 @@ impl Status {
         Self { charge: Charge::Whole(unit), case: None, step: 1 }
     }
 
-    /// Батареи вместе с номерами мест.
+    /// Batteries with the numbers of their places.
     pub fn units(&self) -> impl Iterator<Item = (usize, Unit)> {
         let units = match self.charge {
             Charge::Pair([left, right]) => [Some((LEFT, left)), Some((RIGHT, right))],

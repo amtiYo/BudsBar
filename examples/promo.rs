@@ -1,8 +1,9 @@
-//! Снимает виджет и окна крупно для рекламного листа `promo/sheet.html`.
-//!   cargo run --release --example promo -- <папка>
+//! Takes large pictures of the widget and the windows for the promo sheet `promo/sheet.html`.
+//!   cargo run --release --example promo -- <folder> [language]
 
 use budsbar::forecast::Forecast;
 use budsbar::gfx::{Canvas, Color, Gfx};
+use budsbar::lang::Lang;
 use budsbar::models::recognize;
 use budsbar::settings::{SecondLine, Settings, parse_curve};
 use budsbar::status::{Placement, Status, Unit};
@@ -10,12 +11,12 @@ use budsbar::theme::Theme;
 use budsbar::ui::{self, Bar, Fit, Pointer, Press};
 use budsbar::view::{self, Looks, View, Waiting};
 
-/// Вдвое крупнее, чем картинки стоят на листе: он снимается в двойном размере.
+/// Twice as large as the pictures on the sheet, which itself is captured at double size.
 const WINDOW: f32 = 5.3;
 const CHART: f32 = 4.0;
 const WIDGET: f32 = 6.4;
-/// Фон листа и нарисованной на нём панели задач. Те же цвета стоят в `sheet.html`, только `FIELD` там
-/// на единицу темнее: Direct2D округляет вниз.
+/// Background of the sheet and of the taskbar drawn on it. `sheet.html` has the same colors, only its `FIELD`
+/// is one step darker: Direct2D rounds down.
 const GROUND: u32 = 0x141414;
 const TASKBAR: u32 = 0x202020;
 const FIELD: u32 = 0xE4E4EA;
@@ -23,16 +24,18 @@ const CLOCK: f32 = 21.0 * 60.0 + 40.0;
 
 fn main() -> windows::core::Result<()> {
     let dir = std::env::args().nth(1).unwrap_or(".".into());
-    let gfx = Gfx::new()?;
+    let lang = std::env::args().nth(2).map_or(Lang::ENGLISH, |tag| Lang::find(&tag).expect("a language from src/lang"));
+    let gfx = Gfx::new(lang)?;
     let unit = |percent, placement| Unit { percent, placement, charging: placement == Placement::InCase };
     let pair = |l, r, placement| Status::pair(unit(l, placement), unit(r, placement), None);
-    // Батарея, которой года три: держится ровно, а в конце шкалы проваливается.
+    // A battery about three years old: holds evenly and falls off a cliff at the end.
     let left = "40/0.6 40/1.1 38/2 28/2 27/2 27/2 26/2 26/2 29/2 31/2";
     let right = "40/0.5 40/0.9 36/2 30/2 30/2 29/2 27/2 27/2 31/2 33/2";
     let show = |name: &str, status: Status, second_line: SecondLine| -> View {
         let model = recognize(name, 0, None).unwrap();
         let forecast = Forecast::new(model.hours, [left, right, ""].map(parse_curve));
         view::build(&view::Input {
+            lang,
             looks: Looks { form: model.form, case: model.case },
             waiting: Waiting::Away,
             status: Some(&status),
@@ -43,6 +46,7 @@ fn main() -> windows::core::Result<()> {
             settings: &Settings { second_line, ..Default::default() },
             now: 0.0,
             clock: CLOCK,
+            tell: |minutes| format!("{:02}:{:02}", minutes / 60, minutes % 60),
         })
     };
     const MINE: &str = "Galaxy Buds2 Pro";
@@ -87,7 +91,7 @@ fn main() -> windows::core::Result<()> {
     Ok(())
 }
 
-/// BMP с 32 битами: заголовок и сырые пиксели, кодек не нужен.
+/// A 32-bit BMP: a header and raw pixels, no codec needed.
 fn save(c: &Canvas, dir: &str, name: &str) {
     let pixels = c.pixels();
     let mut out = Vec::from(*b"BM");
