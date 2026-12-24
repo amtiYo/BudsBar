@@ -6,7 +6,7 @@
     "architecture": {
         "64bit": {
             "url": "https://github.com/megatocha/BudsBar/releases/download/v0.4.0/BudsBar.exe",
-            "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+            "hash": "fbe1b27e1490b5e5bba351dde23fcfa044d0af4bac39f462484f395a72bed190"
         }
     },
     "shortcuts": [["BudsBar.exe", "BudsBar"]],
