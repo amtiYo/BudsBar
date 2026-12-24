@@ -8,7 +8,10 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::*;
 use windows::Win32::UI::Accessibility::*;
-use windows::core::Result;
+use windows::Win32::UI::WindowsAndMessaging::FindWindowExW;
+use windows::core::{PCWSTR, Result, w};
+
+const XAML: PCWSTR = w!("Windows.UI.Composition.DesktopWindowContentBridge");
 
 /// A button on the taskbar: its start and end along the bar in pixels from the edge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,7 +64,7 @@ fn serve(asked: Receiver<Ask>, answer: Sender<Vec<Button>>, notify: impl Fn()) {
         while let Ok(first) = asked.recv() {
             // Only the last question needs an answer.
             let ask = asked.try_iter().last().unwrap_or(first);
-            if let Ok(buttons) = measure(&automation, ask) {
+            if let Ok(buttons) = look(&automation, ask) {
                 if answer.send(buttons).is_err() {
                     return;
                 }
@@ -71,7 +74,20 @@ fn serve(asked: Receiver<Ask>, answer: Sender<Vec<Button>>, notify: impl Fn()) {
     }
 }
 
-fn measure(automation: &IUIAutomation, ask: Ask) -> Result<Vec<Button>> {
+/// The buttons live in a window of their own, and asking only that one is four times cheaper for us and for
+/// explorer. If it is not there or has no apps, the whole taskbar gets asked.
+fn look(automation: &IUIAutomation, ask: Ask) -> Result<Vec<Button>> {
+    let taskbar = HWND(ask.taskbar as _);
+    let inner = unsafe { FindWindowExW(Some(taskbar), None, XAML, None) };
+    if let Ok(buttons) = inner.and_then(|window| measure(automation, window, ask))
+        && buttons.iter().any(|b| b.app)
+    {
+        return Ok(buttons);
+    }
+    measure(automation, taskbar, ask)
+}
+
+fn measure(automation: &IUIAutomation, window: HWND, ask: Ask) -> Result<Vec<Button>> {
     unsafe {
         // Everything comes in one answer, without a request per button.
         let cache = automation.CreateCacheRequest()?;
@@ -79,7 +95,7 @@ fn measure(automation: &IUIAutomation, ask: Ask) -> Result<Vec<Button>> {
         cache.AddProperty(UIA_ControlTypePropertyId)?;
         cache.AddProperty(UIA_BoundingRectanglePropertyId)?;
         cache.SetAutomationElementMode(AutomationElementMode_None)?;
-        let root = automation.ElementFromHandle(HWND(ask.taskbar as _))?;
+        let root = automation.ElementFromHandle(window)?;
         let all = root.FindAllBuildCache(TreeScope_Descendants, &automation.CreateTrueCondition()?, &cache)?;
         let mut buttons = Vec::new();
         for i in 0..all.Length()? {
@@ -154,18 +170,19 @@ mod tests {
         assert_eq!(slot(&[], 1583, &SIZES, 4), (0, 1583));
     }
 
-    /// Asks the real taskbar: `cargo test live -- --ignored --nocapture`.
+    /// Asks the real taskbar: `cargo test --lib live -- --ignored --nocapture`.
     #[test]
     #[ignore = "needs a desktop"]
     fn live() {
         let bar = crate::shell::Taskbar::find().unwrap();
-        let (tx, rx) = channel();
-        let neighbors = Neighbors::new(move || tx.send(()).unwrap());
-        let start = std::time::Instant::now();
-        neighbors.ask(bar.window, bar.rect.left, bar.vertical());
-        rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
-        let buttons = neighbors.latest().unwrap();
-        println!("{:?}, clock from {}, {:?}\n{buttons:?}", bar.edge, bar.tray_at, start.elapsed());
+        let ask = Ask { taskbar: bar.window.0 as isize, origin: bar.rect.left, vertical: bar.vertical() };
+        let automation: IUIAutomation = unsafe {
+            CoInitializeEx(None, COINIT_MULTITHREADED).unwrap();
+            CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).unwrap()
+        };
+        let buttons = look(&automation, ask).unwrap();
+        println!("{:?}, clock from {}\n{buttons:?}", bar.edge, bar.tray_at);
         assert!(buttons.iter().any(|b| b.app));
+        assert_eq!(buttons, measure(&automation, bar.window, ask).unwrap(), "the short way sees the same");
     }
 }

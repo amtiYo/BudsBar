@@ -25,12 +25,12 @@
   <tr>
     <td align="center" width="25%"><h3>0.8 MB</h3>one file,<br>nothing to install</td>
     <td align="center" width="25%"><h3>4 MB</h3>of memory<br>while it runs</td>
-    <td align="center" width="25%"><h3>0.02%</h3>of one processor core<br>while it waits</td>
+    <td align="center" width="25%"><h3>0%</h3>of the processor<br>while nothing changes</td>
     <td align="center" width="25%"><h3>0</h3>accounts, ads<br>and telemetry</td>
   </tr>
 </table>
 
-<sub>Measured on Windows 11 24H2 with version 0.4.0: private memory of the process and its processor time. How it stays small is described [below](#why-it-is-small).</sub>
+<sub>Measured on Windows 11 24H2 with version 0.4.0: private memory of the process, and its processor time over 45 seconds with nothing going on. When any window opens or closes, BudsBar looks for free room on the taskbar, that takes about 10 ms of one core. How it stays small is described [below](#why-it-is-small).</sub>
 
 ## What it shows
 

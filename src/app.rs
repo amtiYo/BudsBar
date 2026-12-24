@@ -133,6 +133,8 @@ struct App {
     hook: Option<HWINEVENTHOOK>,
     neighbors: Neighbors,
     buttons: Vec<Button>,
+    /// The taskbar has changed since then, but there was nobody to place.
+    buttons_stale: bool,
     widget: Option<HWND>,
     fit: Fit,
     /// The middle of the widget along the taskbar: the window opens above it.
@@ -301,6 +303,7 @@ pub fn run(
             hook: None,
             neighbors,
             buttons: Vec::new(),
+            buttons_stale: false,
             widget: None,
             fit: Fit::Full,
             widget_center: 0,
@@ -541,9 +544,17 @@ impl App {
         self.ask_neighbors();
     }
 
-    /// Something has changed on the taskbar. Many events in a row make one question.
-    fn ask_neighbors_soon(&self) {
-        unsafe { SetTimer(Some(self.hub), TIMER_NEIGHBORS, NEIGHBORS_MS, None) };
+    /// Something has changed on the taskbar. Many events in a row make one question,
+    /// and a hidden widget needs no answer until it is shown again.
+    fn ask_neighbors_soon(&mut self) {
+        self.buttons_stale = self.hidden();
+        if !self.buttons_stale {
+            unsafe { SetTimer(Some(self.hub), TIMER_NEIGHBORS, NEIGHBORS_MS, None) };
+        }
+    }
+
+    fn hidden(&self) -> bool {
+        self.view.level == Level::Away && self.store.settings.hide_when_away
     }
 
     fn ask_neighbors(&self) {
@@ -577,11 +588,14 @@ impl App {
         let Some(widget) = self.widget else { return };
         let Some(bar) = Taskbar::find() else { return };
         self.taskbar = Some(bar);
-        if self.view.level == Level::Away && self.store.settings.hide_when_away {
+        if self.hidden() {
             let _ = unsafe { ShowWindow(widget, SW_HIDE) };
             // There is no widget, but the window still has to open next to the clock.
             self.widget_center = bar.tray_at;
             return;
+        }
+        if std::mem::take(&mut self.buttons_stale) {
+            self.ask_neighbors();
         }
         let look = look(&bar);
         const FITS: [Fit; 3] = [Fit::Full, Fit::Percent, Fit::Icon];
