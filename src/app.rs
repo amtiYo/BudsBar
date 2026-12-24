@@ -51,11 +51,19 @@ const COPIED_MS: u32 = 2_000;
 const OPEN_MS: f32 = 260.0;
 const CLOSE_MS: f32 = 140.0;
 const PAGE_MS: f32 = 220.0;
+const BARS_MS: f32 = 700.0;
 const HOVER_MS: f32 = 120.0;
 const FLYOUT_MARGIN: f32 = 12.0;
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+}
+
+/// Что открывается поверх главной страницы.
+#[derive(Clone, Copy, PartialEq)]
+enum Second {
+    Settings,
+    Usage,
 }
 
 struct App {
@@ -100,6 +108,9 @@ struct App {
     flyout_canvas: Option<Canvas>,
     open: Tween,
     page: Tween,
+    second: Second,
+    /// Столбики графика вырастают, когда его открыли.
+    bars: Tween,
     toggles: [Tween; 3],
     copied: bool,
     pointer: Pointer,
@@ -156,7 +167,9 @@ pub fn run(
         anim::ENABLED.store(shell::animations_enabled(), Ordering::Relaxed);
 
         settings::repair_autostart();
-        let forecast = Forecast::default();
+        // График можно открыть и без наушников: он расскажет про те, что были последними.
+        let forecast =
+            store.latest().map_or_else(Forecast::default, |m| Forecast::new(m.hours, m.curves.clone()));
         let view = view::build(&view::Input {
             looks: looks(None, &store),
             waiting: Waiting::Away,
@@ -206,6 +219,8 @@ pub fn run(
             flyout_canvas: None,
             open: Tween::at(0.0),
             page: Tween::at(0.0),
+            second: Second::Settings,
+            bars: Tween::at(0.0),
             copied: false,
             pointer: Pointer::default(),
             captured: None,
@@ -364,6 +379,10 @@ impl App {
     /// Пересчитывает, что показывать, и перерисовывает то, что изменилось.
     fn refresh(&mut self) {
         let view = self.compute();
+        // Подключились незнакомые наушники, про их расход рассказывать пока нечего.
+        if view.usage.is_none() && self.second == Second::Usage && self.page.target() > 0.5 {
+            self.turn_page(0.0);
+        }
         if view != self.view || self.widget_canvas.is_none() {
             self.view = view;
             self.layout_widget();
@@ -516,6 +535,7 @@ impl App {
         self.autostart = settings::autostart();
         self.toggles[1] = Tween::at(self.autostart as u8 as f32);
         self.page = Tween::at(page);
+        self.second = Second::Settings;
         self.pointer = Pointer::default();
         let (w, h) = self.flyout_size(bar.scale);
         self.flyout_canvas = Canvas::new(&self.gfx, w, h, bar.scale).ok();
@@ -563,7 +583,7 @@ impl App {
         let [signal, autostart, hide] = self.toggles.map(|t| t.value());
         let on = ui::Toggles { signal, autostart, hide };
         let name = self.headset.as_ref().map_or("", |h| h.name.as_str());
-        let (mut main, mut options) = (Vec::new(), Vec::new());
+        let (mut main, mut second) = (Vec::new(), Vec::new());
         let theme = if self.backdrop { self.theme } else { self.theme.solid() };
         canvas.paint(theme.sheet, |c| {
             if page < 1.0 {
@@ -572,10 +592,13 @@ impl App {
             }
             if page > 0.0 {
                 (c.opacity, c.shift) = (page, 28.0 * (1.0 - page));
-                options = ui::settings_page(c, &self.store.settings, on, self.copied, &theme, self.pointer);
+                second = match (&self.view.usage, self.second) {
+                    (Some(usage), Second::Usage) => ui::usage_page(c, usage, &theme, self.pointer, self.bars.value()),
+                    _ => ui::settings_page(c, &self.store.settings, on, self.copied, &theme, self.pointer),
+                };
             }
         });
-        self.hits = if self.page.target() < 0.5 { main } else { options };
+        self.hits = if self.page.target() < 0.5 { main } else { second };
         unsafe {
             let dc = GetDC(Some(self.flyout));
             canvas.blit(dc);
@@ -588,6 +611,7 @@ impl App {
     fn animating(&self) -> bool {
         self.open.running()
             || self.page.running()
+            || self.bars.running()
             || self.widget_hover.running()
             || self.toggles.iter().any(Tween::running)
             || (self.open.target() == 0.0 && self.flyout_canvas.is_some())
@@ -611,7 +635,17 @@ impl App {
     fn act(&mut self, action: Action) {
         let s = &mut self.store.settings;
         match action {
-            Action::OpenSettings => return self.turn_page(1.0),
+            Action::OpenSettings => {
+                self.second = Second::Settings;
+                return self.turn_page(1.0);
+            }
+            Action::OpenUsage => {
+                self.second = Second::Usage;
+                self.bars = Tween::at(0.0);
+                self.bars.go(1.0, BARS_MS);
+                return self.turn_page(1.0);
+            }
+            Action::Band(_) => return,
             Action::Back => return self.turn_page(0.0),
             Action::PlaySignal => return sound::play(),
             Action::CopyReport => {
@@ -671,7 +705,11 @@ impl App {
     fn turn_page(&mut self, page: f32) {
         self.page.go(page, PAGE_MS);
         // С клавиатуры фокус переходит на первую кнопку новой страницы.
-        let first = if page > 0.5 { Action::Back } else { Action::OpenSettings };
+        let first = match self.second {
+            _ if page > 0.5 => Action::Back,
+            Second::Settings => Action::OpenSettings,
+            Second::Usage => Action::OpenUsage,
+        };
         self.pointer.focus = self.pointer.focus.map(|_| first);
         self.pointer.hover = None;
         self.paint_flyout();
@@ -695,11 +733,11 @@ impl App {
         match key {
             VK_ESCAPE if self.page.target() > 0.5 => self.turn_page(0.0),
             VK_ESCAPE => self.close_flyout(),
-            VK_TAB | VK_DOWN | VK_UP if !self.hits.is_empty() => {
+            VK_TAB | VK_DOWN | VK_UP | VK_RIGHT | VK_LEFT if !self.hits.is_empty() => {
                 let shift = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
                 let count = self.hits.len();
                 let current = self.hits.iter().position(|h| Some(h.action) == self.pointer.focus);
-                let next = match (current, key == VK_UP || key == VK_TAB && shift) {
+                let next = match (current, matches!(key, VK_UP | VK_LEFT) || key == VK_TAB && shift) {
                     (None, _) => 0,
                     (Some(i), false) => (i + 1) % count,
                     (Some(i), true) => (i + count - 1) % count,

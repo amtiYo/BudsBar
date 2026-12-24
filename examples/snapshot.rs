@@ -88,6 +88,36 @@ fn main() -> windows::core::Result<()> {
                 }
             }
         }
+        // График: выученный не до конца, полный, только паспорт, одна батарея и середина анимации.
+        let real = "0/0 6/0.178 20/1.192 10/0.8 14/1.075 23/1.711 26.5/2 24.9/2 32.4/2 21/1.394";
+        let other = "7/0.094 0/0 8/0.608 10/0.703 15/1.089 29.8/2 26/2 26.4/2 31/1.906 22/1.322";
+        let full = "40/0.6 40/1.1 38/2 28/2 27/2 27/2 26/2 26/2 29/2 31/2";
+        let worse = "40/0.5 40/0.9 36/2 30/2 30/2 29/2 27/2 27/2 31/2 33/2";
+        let sony = "12/2.1 20/5 20/6 20/6 20/6.1 20/6 20/6 20/6 20/5.8 20/5.5";
+        let charts = [
+            ("some", MINE, [real, other, ""], None, 1.0),
+            ("some-hover", MINE, [real, other, ""], Some(5), 1.0),
+            ("some-pale", MINE, [real, other, ""], Some(1), 1.0),
+            ("full", MINE, [full, worse, ""], None, 1.0),
+            ("full-hover", MINE, [full, worse, ""], Some(0), 1.0),
+            ("new", MINE, ["", "", ""], None, 1.0),
+            ("grow", MINE, [full, worse, ""], None, 0.45),
+            ("whole", "WH-1000XM5", ["", "", sony], None, 1.0),
+        ];
+        for (name, model_name, curves, band, grow) in charts {
+            let model = recognize(model_name, 0, None).unwrap();
+            let forecast = Forecast::new(model.hours, curves.map(budsbar::settings::parse_curve));
+            let status = if model_name == MINE { Status::pair(worn(82), worn(81), None) } else { Status::whole(70) };
+            let v = view::build(&view::Input {
+                looks: Looks { form: model.form, case: model.case }, waiting: Waiting::Away,
+                status: Some(&status), estimate: forecast.estimate(&status, 0.0), case: Some(64),
+                last_seen: None, forecast: &forecast, settings: &Settings::default(), now: 0.0, clock: 980.0,
+            });
+            let pointer = ui::Pointer { hover: band.map(ui::Action::Band), ..Default::default() };
+            let mut c = flyout(&gfx)?;
+            c.paint(sheet, |c| drop(ui::usage_page(c, v.usage.as_ref().unwrap(), &theme, pointer, grow)));
+            save(&c, &dir, &format!("flyout-usage-{name}-{suffix}"));
+        }
         let mut c = flyout(&gfx)?;
         let on = ui::Toggles { signal: 1.0, autostart: 1.0, hide: 0.0 };
         let pointer = ui::Pointer { hover: Some(ui::Action::Longer), focus: Some(ui::Action::Autostart), pressed: false };

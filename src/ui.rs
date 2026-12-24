@@ -1,11 +1,12 @@
 //! Как всё выглядит. Рисует на холсте и возвращает кликабельные области, окон не знает.
 
+use crate::forecast::BANDS;
 use crate::gfx::{Align, Canvas, Color, Font, Gfx, Rect};
 use crate::icons::{self, Fill};
 use crate::models::Form;
 use crate::settings::{SecondLine, Settings};
 use crate::theme::Theme;
-use crate::view::{Gauge, Kind, Level, Part, View};
+use crate::view::{self, Gauge, Kind, Level, Part, Usage, View};
 
 /// Рисунок наушников целиком: пара или полноразмерные.
 fn headset(c: &mut Canvas, v: &View, t: &Theme, color: Color, at: (f32, f32), k: f32) {
@@ -155,12 +156,16 @@ mod glyph {
     pub const MINUS: &str = "\u{E738}";
     pub const PLUS: &str = "\u{E710}";
     pub const VOLUME: &str = "\u{E767}";
+    pub const CHART: &str = "\u{E9D2}";
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
     OpenSettings,
+    OpenUsage,
     Back,
+    /// Столбик графика: под мышкой показывает свои числа.
+    Band(usize),
     SecondLine(SecondLine),
     Shorter,
     Longer,
@@ -255,6 +260,11 @@ impl Page<'_> {
         }
     }
 
+    fn header(&mut self, title: &str) {
+        self.icon_button(glyph::BACK, (MARGIN + 8.0, 28.0), Action::Back);
+        self.c.text(title, Font::text(15.0).bold(), MARGIN + 34.0, 28.0, Align::Left, self.t.text);
+    }
+
     fn footer(&mut self) {
         self.c.fill(Rect::new(0.0, FOOTER_TOP, FLYOUT.0, FOOTER), 0.0, self.t.footer);
         self.c.fill(Rect::new(0.0, FOOTER_TOP, FLYOUT.0, 1.0), 0.0, self.t.line);
@@ -265,6 +275,9 @@ pub fn main_page(c: &mut Canvas, v: &View, t: &Theme, name: &str, pointer: Point
     let mut p = Page { c, t, pointer, hits: Vec::new() };
     p.footer();
     p.c.text(&v.footer, CAPTION, MARGIN, FOOTER_MID, Align::Left, t.muted);
+    if v.usage.is_some() {
+        p.icon_button(glyph::CHART, (RIGHT - 49.0, FOOTER_MID), Action::OpenUsage);
+    }
     p.icon_button(glyph::SETTINGS, (RIGHT - 9.0, FOOTER_MID), Action::OpenSettings);
 
     let Some(games) = v.gauge else {
@@ -333,6 +346,82 @@ fn gauge(c: &mut Canvas, t: &Theme, r: Rect, gauge: Gauge, color: Color) {
     }
 }
 
+/// График расхода. По ширине заряд от полного к пустому, по высоте время, за которое уходит каждый десяток.
+/// Время, а не проценты в час: так площадь столбиков и есть срок жизни, а обрыв в конце виден сразу.
+/// `grow` от 0 до 1: столбики вырастают слева направо.
+pub fn usage_page(c: &mut Canvas, usage: &Usage, t: &Theme, pointer: Pointer, grow: f32) -> Vec<Hit> {
+    let mut p = Page { c, t, pointer, hits: Vec::new() };
+    p.header("Сколько держатся каждые 10%");
+    let chosen = [pointer.hover, pointer.focus].into_iter().flatten().find_map(|a| match a {
+        Action::Band(band) => Some(band),
+        _ => None,
+    });
+    p.footer();
+    p.c.text(&usage.note(chosen), CAPTION, MARGIN, FOOTER_MID, Align::Left, t.muted);
+
+    // Легенда и подробности сразу: числа меняются на месте, всплывающие подсказки не нужны.
+    p.c.text(&Usage::range(chosen), CAPTION, MARGIN, 61.0, Align::Left, t.muted);
+    let inks = [t.text, t.text.fade(0.5)];
+    let several = usage.batteries.len() > 1;
+    for (i, (battery, ink)) in usage.batteries.iter().zip(inks).enumerate() {
+        let mut x = MARGIN + i as f32 * (RIGHT - MARGIN) / 2.0;
+        if several {
+            p.c.fill(Rect::new(x, 79.0, 8.0, 8.0), 2.0, ink);
+            x += 14.0;
+        }
+        x += p.c.text(battery.name, CAPTION, x, 83.0, Align::Left, t.muted) + 7.0;
+        let time = view::duration(battery.minutes(chosen), "мин");
+        p.c.text(&time, BODY.bold(), x, 82.5, Align::Left, t.text);
+    }
+
+    const TOP: f32 = 108.0;
+    const BASE: f32 = 214.0;
+    let plot = RIGHT - MARGIN - 46.0;
+    let longest = usage.batteries.iter().flat_map(|b| b.stretches).map(|s| s.minutes).fold(1.0, f32::max);
+    let height = |minutes: f32| (BASE - TOP) * minutes / longest;
+    let step = [5.0, 10.0, 20.0, 30.0, 60.0, 120.0, 180.0, 300.0, 600.0].into_iter().find(|s| longest / s < 3.0);
+    for minutes in step.iter().flat_map(|s| [*s, 2.0 * s]).filter(|m| *m <= longest) {
+        let y = p.c.snap(BASE - height(minutes));
+        p.c.fill(Rect::new(MARGIN, y, plot, 1.0), 0.0, t.line);
+        p.c.text(&view::duration(minutes, "мин"), CAPTION, RIGHT, y, Align::Right, t.muted);
+    }
+
+    let column = plot / BANDS as f32;
+    let width = if several { 9.0 } else { 14.0 };
+    let group = width * usage.batteries.len() as f32 + if several { 2.0 } else { 0.0 };
+    for place in 0..BANDS {
+        let band = BANDS - 1 - place;
+        let left = MARGIN + column * place as f32;
+        let rect = Rect::new(left, TOP - 6.0, column, BASE - TOP + 6.0);
+        p.hits.push(Hit { rect, action: Action::Band(band) });
+        if chosen == Some(band) {
+            p.c.fill(rect, 4.0, t.hover);
+        }
+        if pointer.focus == Some(Action::Band(band)) {
+            p.c.stroke(rect.inflate(1.0), 5.0, 2.0, t.text);
+        }
+        let risen = ((grow - place as f32 * 0.05) / 0.55).clamp(0.0, 1.0);
+        for (i, (battery, ink)) in usage.batteries.iter().zip(inks).enumerate() {
+            let stretch = battery.stretches[band];
+            let x = p.c.snap(left + (column - group) / 2.0 + i as f32 * (width + 2.0));
+            let h = height(stretch.minutes) * risen;
+            // Скруглён только верх: низ стоит на оси, лишнее срезано.
+            let bar = Rect::new(x, BASE - h, width, h + 4.0);
+            p.c.clipped(Rect::new(x, BASE - h, width, h), |c| match stretch.measured {
+                true => c.fill(bar, 3.0, ink),
+                false => c.stroke(bar, 3.0, 1.0, ink),
+            });
+        }
+    }
+    p.c.fill(Rect::new(MARGIN, BASE, plot, 1.0), 0.0, t.faint);
+    for (text, x, align) in
+        [("100%", MARGIN, Align::Left), ("50%", MARGIN + plot / 2.0, Align::Center), ("0%", MARGIN + plot, Align::Right)]
+    {
+        p.c.text(text, CAPTION, x, BASE + 14.0, align, t.muted);
+    }
+    p.hits
+}
+
 /// Положения переключателей от 0 до 1: анимирует их окно.
 #[derive(Clone, Copy, Default)]
 pub struct Toggles {
@@ -346,8 +435,7 @@ pub fn settings_page(
     c: &mut Canvas, s: &Settings, on: Toggles, copied: bool, t: &Theme, pointer: Pointer,
 ) -> Vec<Hit> {
     let mut p = Page { c, t, pointer, hits: Vec::new() };
-    p.icon_button(glyph::BACK, (MARGIN + 8.0, 28.0), Action::Back);
-    p.c.text("Настройки", Font::text(15.0).bold(), MARGIN + 34.0, 28.0, Align::Left, t.text);
+    p.header("Настройки");
 
     let row = |i: usize| 70.0 + i as f32 * 38.0;
     let y = row(0);

@@ -1,9 +1,9 @@
 //! Что показать: из состояния наушников делает готовые тексты и цвета. Окон не знает.
 
-use crate::forecast::{Estimate, Forecast};
+use crate::forecast::{BANDS, Curve, Estimate, Forecast, Stretch};
 use crate::models::{CaseShape, Form};
 use crate::settings::{SecondLine, Seen, Settings};
-use crate::status::{Charge, Placement, Status, Unit};
+use crate::status::{Charge, LEFT, Placement, RIGHT, Status, Unit, WHOLE};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
@@ -90,6 +90,67 @@ pub struct View {
     pub gauge: Option<Gauge>,
     pub parts: Vec<Part>,
     pub footer: String,
+    /// Чем заполнить график расхода. Без знакомых наушников его нет.
+    pub usage: Option<Usage>,
+}
+
+/// График: сколько держится каждый десяток процентов у каждой батареи.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Usage {
+    pub batteries: Vec<Battery>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Battery {
+    pub name: &'static str,
+    /// Снизу вверх: первым идёт последний десяток, с 10% до нуля.
+    pub stretches: [Stretch; BANDS],
+}
+
+impl Battery {
+    /// Минуты на выбранном участке или на всей шкале.
+    pub fn minutes(&self, band: Option<usize>) -> f32 {
+        band.map_or(self.stretches.iter().map(|s| s.minutes).sum(), |b| self.stretches[b].minutes)
+    }
+}
+
+impl Usage {
+    fn new(forecast: &Forecast, status: Option<&Status>) -> Self {
+        let pair = match status.map(|s| s.charge) {
+            Some(Charge::Pair(_)) => true,
+            // Точный источник занят, и Windows отдаёт общий процент, но про каждый наушник уже многое известно.
+            _ => [LEFT, RIGHT].iter().any(|&side| forecast.curves[side] != Curve::default()),
+        };
+        let battery = |name, side| Battery { name, stretches: forecast.stretches(side) };
+        Self {
+            batteries: match pair {
+                true => vec![battery("Левый", LEFT), battery("Правый", RIGHT)],
+                false => vec![battery("Наушники", WHOLE)],
+            },
+        }
+    }
+
+    pub fn range(band: Option<usize>) -> String {
+        let (from, to) = band.map_or((100, 0), |b| (b * 10 + 10, b * 10));
+        format!("С {from} до {to}%")
+    }
+
+    pub fn note(&self, band: Option<usize>) -> String {
+        let measured = |s: &Stretch| s.measured;
+        let shown = |b: &Battery| band.map_or(b.stretches.iter().all(measured), |i| measured(&b.stretches[i]));
+        if self.batteries.iter().all(shown) {
+            let percent = if band.is_some() { 10.0 } else { 100.0 };
+            let rates: Vec<_> =
+                self.batteries.iter().map(|b| format!("{}%", rate(percent * 60.0 / b.minutes(band)))).collect();
+            return format!("Расход {} в час", rates.join(" и "));
+        }
+        match band {
+            Some(_) => "Данных ещё мало, это прикидка",
+            None if self.batteries.iter().any(|b| b.stretches.iter().any(measured)) => "Пустой столбик: данных ещё мало",
+            None => "Пока по паспорту модели, дальше уточнится",
+        }
+        .into()
+    }
 }
 
 /// Что с наушниками, заряд которых известен.
@@ -181,6 +242,7 @@ pub fn build(input: &Input) -> View {
         gauge: Some(Gauge::new(estimate.minutes, input.forecast.full_minutes(estimate.side), match_minutes)),
         parts: parts(status, input),
         footer: format!("{} {about}{}% в час", if any_worn { "Расход" } else { "Обычный расход" }, rate(estimate.rate)),
+        usage: Some(Usage::new(input.forecast, input.status)),
     }
 }
 
@@ -231,6 +293,7 @@ fn waiting(input: &Input) -> View {
         gauge: None,
         parts: Vec::new(),
         footer: input.case.map_or(String::new(), |c| format!("В кейсе было {c}%")),
+        usage: input.last_seen.map(|_| Usage::new(input.forecast, None)),
     }
 }
 
@@ -331,6 +394,7 @@ fn plural(n: u32, one: &'static str, few: &'static str, many: &'static str) -> &
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::forecast::Band;
 
     const LOOKS: Looks = Looks { form: Form::Bean, case: CaseShape::Square };
 
@@ -481,5 +545,48 @@ mod tests {
         let mut out = bud(5);
         out.placement = Placement::Out;
         assert!(!Alarm::default().check(&view(out, out)), "наушники на столе, пищать некому");
+    }
+
+    /// График показывает ровно то, из чего складывается время на виджете.
+    #[test]
+    fn usage_adds_up_to_the_forecast() {
+        let mut forecast = Forecast::default();
+        let usage = |f: &Forecast| show(&Status::pair(bud(80), bud(80), None), f, LOOKS).usage.unwrap();
+        let fresh = usage(&forecast);
+        assert_eq!(fresh.batteries.iter().map(|b| b.name).collect::<Vec<_>>(), ["Левый", "Правый"]);
+        assert_eq!(fresh.note(None), "Пока по паспорту модели, дальше уточнится");
+
+        // Последний десяток у левого уходит за 12 минут, остальные ещё не видели.
+        forecast.curves[LEFT].bands[0] = Band { drop: 40.0, hours: 0.8 };
+        let some = usage(&forecast);
+        let left = &some.batteries[0];
+        assert!((left.minutes(None) - forecast.full_minutes(LEFT)).abs() < 0.01);
+        assert!(left.minutes(Some(0)) < 16.0 && left.stretches[0].measured && !left.stretches[1].measured);
+        assert_eq!(some.note(None), "Пустой столбик: данных ещё мало");
+        assert_eq!(some.note(Some(0)), "Данных ещё мало, это прикидка", "у правого данных нет");
+
+        for side in [LEFT, RIGHT] {
+            forecast.curves[side].bands = [Band { drop: 15.0, hours: 1.0 }; BANDS];
+        }
+        assert_eq!(usage(&forecast).note(Some(4)), "Расход 15% и 15% в час");
+        assert_eq!([Usage::range(None), Usage::range(Some(0)), Usage::range(Some(9))], ["С 100 до 0%", "С 10 до 0%", "С 100 до 90%"]);
+    }
+
+    #[test]
+    fn usage_stays_when_headphones_are_away() {
+        let mut forecast = Forecast::default();
+        let settings = Settings::default();
+        let away = |forecast: &Forecast, last_seen| {
+            build(&Input {
+                looks: LOOKS, waiting: Waiting::Away, status: None, estimate: None, case: None, last_seen,
+                forecast, settings: &settings, now: 0.0, clock: 0.0,
+            })
+            .usage
+        };
+        assert_eq!(away(&forecast, None), None, "показывать не про кого");
+        let seen = Some(Seen { percent: 42, at: 0.0 });
+        assert_eq!(away(&forecast, seen).unwrap().batteries[0].name, "Наушники");
+        forecast.curves[RIGHT].bands[5] = Band { drop: 10.0, hours: 0.7 };
+        assert_eq!(away(&forecast, seen).unwrap().batteries.len(), 2);
     }
 }

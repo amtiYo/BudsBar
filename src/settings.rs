@@ -1,7 +1,7 @@
 //! Настройки и то, что программа узнала о батареях. Всё лежит в `%APPDATA%\BudsBar\BudsBar.ini`,
 //! рядом с exe ничего не появляется.
 
-use crate::forecast::{Band, Curve, Curves};
+use crate::forecast::{Band, Curve, Curves, DEFAULT_HOURS};
 use crate::models::{Channel, Form, Model};
 use crate::shell;
 use std::fmt::Write;
@@ -46,6 +46,8 @@ pub struct Memory {
     /// 0 у записи из старой версии, которая знала только одни наушники.
     address: u64,
     pub form: Form,
+    /// Паспортное время модели: без него выученный расход не прочитать.
+    pub hours: f32,
     pub curves: Curves,
     pub last_seen: Option<Seen>,
     pub case: Option<u8>,
@@ -53,7 +55,7 @@ pub struct Memory {
 
 impl Memory {
     fn new(address: u64, form: Form) -> Self {
-        Self { address, form, curves: Curves::default(), last_seen: None, case: None }
+        Self { address, form, hours: DEFAULT_HOURS, curves: Curves::default(), last_seen: None, case: None }
     }
 }
 
@@ -112,7 +114,7 @@ impl Store {
             self.devices.len() - 1
         });
         let device = &mut self.devices[index];
-        (device.address, device.form) = (address, model.form);
+        (device.address, device.form, device.hours) = (address, model.form, model.hours);
         device
     }
 
@@ -139,7 +141,7 @@ impl Store {
                 Form::Stem => "stem",
                 Form::OverEar => "over-ear",
             };
-            let _ = write!(out, "\r\n[{:012x}]\r\nform={form}\r\n", d.address);
+            let _ = write!(out, "\r\n[{:012x}]\r\nform={form}\r\nhours={}\r\n", d.address, d.hours);
             if let Some(case) = d.case {
                 let _ = write!(out, "case={case}\r\n");
             }
@@ -198,6 +200,9 @@ fn parse(text: &str) -> (Settings, Vec<Memory>) {
                             _ => Form::Bean,
                         }
                     }
+                    "hours" => {
+                        device.hours = value.parse().ok().filter(|h| (1.0..=200.0).contains(h)).unwrap_or(DEFAULT_HOURS)
+                    }
                     "case" => device.case = value.parse().ok().filter(|v| *v <= 100),
                     "last_seen" => {
                         device.last_seen = value.split_once(' ').and_then(|(p, at)| {
@@ -217,7 +222,7 @@ fn parse(text: &str) -> (Settings, Vec<Memory>) {
     (s, devices)
 }
 
-fn parse_curve(value: &str) -> Curve {
+pub fn parse_curve(value: &str) -> Curve {
     let mut curve = Curve::default();
     for (band, part) in curve.bands.iter_mut().zip(value.split(' ')) {
         let Some((drop, hours)) = part.split_once('/') else { continue };
@@ -311,7 +316,7 @@ mod tests {
         let (settings, devices) = parse(&store.serialize());
         assert_eq!(settings, store.settings);
         assert_eq!(devices, store.devices);
-        assert_eq!(store.latest().unwrap().form, Form::OverEar);
+        assert_eq!((store.latest().unwrap().form, devices[1].hours), (Form::OverEar, sony.hours));
     }
 
     #[test]

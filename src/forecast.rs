@@ -9,9 +9,9 @@
 
 use crate::status::Status;
 
-const BANDS: usize = 10;
+pub const BANDS: usize = 10;
 /// Время новых Buds2 Pro с шумодавом. Для остальных его задаёт таблица моделей.
-const DEFAULT_HOURS: f32 = 5.0;
+pub const DEFAULT_HOURS: f32 = 5.0;
 /// Сколько процентов разряда «стоит» паспортное время.
 const PRIOR_DROP: f32 = 15.0;
 /// Сколько процентов общей скорости подмешивается к каждому участку шкалы.
@@ -132,6 +132,13 @@ pub struct Estimate {
     pub side: usize,
 }
 
+/// Десяток процентов заряда глазами прогноза.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stretch {
+    pub minutes: f32,
+    pub measured: bool,
+}
+
 impl Forecast {
     /// `hours`: паспортное время модели.
     pub fn new(hours: f32, curves: Curves) -> Self {
@@ -211,6 +218,16 @@ impl Forecast {
 
     pub fn matches(minutes: f32, match_minutes: f32) -> u32 {
         ((minutes + ROUNDING) / match_minutes) as u32
+    }
+
+    /// Сколько минут держится каждый десяток процентов, снизу вверх. В сумме это `full_minutes`.
+    pub fn stretches(&self, side: usize) -> [Stretch; BANDS] {
+        let reading = self.read(side);
+        std::array::from_fn(|band| Stretch {
+            minutes: 600.0 / reading.rate(band as u8 * 10 + 1),
+            // Своих наблюдений в числе больше, чем подмешанной общей скорости.
+            measured: reading.curve.bands[band].hours >= BAND_PRIOR_DROP / self.prior,
+        })
     }
 
     /// На сколько минут хватает полностью заряженной батареи.
