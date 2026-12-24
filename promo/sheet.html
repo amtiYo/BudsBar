@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>BudsBar</title>
+<!-- Рекламный лист. Картинки снимает examples/promo.rs, готовый файл собирает promo/render.ps1. -->
+<style>
+  :root {
+    --ground: #141414; --taskbar: #202020; --field: #E3E3E9;
+    --ink: #fff; --ink-2: rgb(255 255 255 / .72);
+    --margin: 80px;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    width: 1600px; background: var(--ground); color: var(--ink);
+    font: 400 32px/1.4 "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  }
+  h1, h2 { font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; font-weight: 600; letter-spacing: -.02em; text-wrap: balance; }
+  h1 { font-size: 136px; line-height: 1.04; letter-spacing: -.035em; }
+  h2 { font-size: 56px; line-height: 1.12; }
+  img { display: block; }
+
+  header { padding: 76px var(--margin) 0; }
+  header p { margin-top: 30px; font-size: 40px; line-height: 1.35; }
+
+  .live { display: flex; justify-content: space-between; padding: 72px var(--margin) 32px; }
+  .window { width: 901px; border-radius: 21px; outline: 2px solid #3a3a3a; }
+  .states { width: 400px; display: flex; flex-direction: column; justify-content: space-between; }
+  .states img { height: 153.6px; align-self: start; }
+
+  .taskbar { background: var(--taskbar); height: 127px; padding: 0 var(--margin); display: flex; align-items: center; justify-content: space-between; }
+  .taskbar img { height: 127.5px; margin-left: 335px; }
+  .taskbar time { font-size: 30px; line-height: 1.35; text-align: right; }
+
+  .field { background: var(--field); color: #1b1b1b; padding: 88px var(--margin) 84px; display: grid; grid-template-columns: 1fr 680px; column-gap: 80px; }
+  .field .window { width: 680px; border-radius: 16px; outline-color: #d2d2d9; }
+  .field p { margin-top: 20px; }
+  .kinds { display: flex; gap: 26px; margin: 52px 0 4px -14px; height: 120px; align-items: center; }
+  .kinds img { height: 144px; }
+</style>
+
+<header>
+  <h1>Хватит ли наушников на&nbsp;ещё одну игру?</h1>
+  <p>BudsBar показывает заряд наушников на панели задач Windows 11.<br>Один файл меньше мегабайта, устанавливать не надо.</p>
+</header>
+
+<section class="live">
+  <img class="window" src="img/window.png" alt="Окно BudsBar: хватит на одну игру">
+  <div class="states">
+    <img src="img/full.png" alt="98%, 8 игр">
+    <img src="img/time.png" alt="66%, осталось 4 часа">
+    <img src="img/last.png" alt="29%, 1 игра">
+    <img src="img/low.png" alt="12%, заряди">
+    <img src="img/charging.png" alt="38%, заряжаются">
+  </div>
+</section>
+<div class="taskbar">
+  <img src="img/taskbar.png" alt="Виджет на панели задач">
+  <time>21:40<br>24.12.2026</time>
+</div>
+
+<section class="field">
+  <div>
+    <h2>График расхода</h2>
+    <p>Сколько минут держится каждый десяток процентов, у левого и правого отдельно. По этим данным считается оставшееся время.</p>
+    <div class="kinds"><img src="img/bean.png" alt="Galaxy Buds"><img src="img/stem.png" alt="AirPods"><img src="img/over.png" alt="Полноразмерные"></div>
+    <p>Поддерживаются Galaxy Buds, AirPods и модели с Google Fast Pair. Проверено пока только на Buds2 Pro.</p>
+  </div>
+  <img class="window" src="img/usage.png" alt="График: сколько держатся каждые 10%">
+</section>
+</html>
