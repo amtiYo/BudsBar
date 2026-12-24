@@ -4,6 +4,7 @@ pub mod anim;
 pub mod app;
 pub mod forecast;
 pub mod gfx;
+pub mod history;
 pub mod icons;
 pub mod lang;
 pub mod link;

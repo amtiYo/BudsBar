@@ -1,21 +1,28 @@
 //! The forecast: how long the headphones are going to last.
 //!
-//! A worn battery drains unevenly, faster at the bottom, so the speed is kept separately
-//! for every 10% and for each earbud. Until there is enough data of its own, the estimate
-//! leans on the overall speed, and that one on the battery life from the specs.
+//! A worn battery drains unevenly, faster at the bottom, so the speed is kept separately for every 10% and for
+//! each earbud. Until there is enough data of its own, a part of the charge leans on the same part of the other
+//! earbud, then on the average speed, and that one on the battery life from the specs.
+//!
+//! Loud music or a call drains faster than usual. How far today is from the usual speed is watched
+//! separately, see `Pace`.
 //!
 //! All the "trust periods" are given in percent of charge, not in hours: over-ear headphones
 //! last ten times longer than earbuds and learn that many times slower.
 
-use crate::status::Status;
+use crate::status::{LEFT, RIGHT, Status};
 
 pub const BANDS: usize = 10;
 /// A new pair of Buds2 Pro with noise cancelling. For the others the table of models sets it.
 pub const DEFAULT_HOURS: f32 = 5.0;
 /// How many percent of discharge the time from the specs is "worth".
 const PRIOR_DROP: f32 = 15.0;
-/// How many percent of the overall speed are mixed into each part of the charge.
+/// How many percent of the expected speed are mixed into each part of the charge.
 const BAND_PRIOR_DROP: f32 = 6.0;
+/// The lowest parts, where a worn battery falls off a cliff. They say nothing about the average speed.
+const BOTTOM: usize = 2;
+/// The average speed says little about them too, so what was measured there counts sooner.
+const BOTTOM_PRIOR_DROP: f32 = 2.0;
 /// A part remembers no more than this: old data gets pushed out, and wear is accounted for by itself.
 const BAND_MEMORY_DROP: f32 = 40.0;
 /// After observing this many percent the forecast can be trusted.
@@ -31,53 +38,79 @@ pub struct Band {
     pub hours: f32,
 }
 
+impl Band {
+    fn learn(&mut self, drop: f32, hours: f32) {
+        self.drop += drop;
+        self.hours += hours;
+        let keep = (BAND_MEMORY_DROP / self.drop).min(1.0);
+        self.drop *= keep;
+        self.hours *= keep;
+    }
+
+    /// Hours per percent, when `expected` is worth `weight` percent of discharge.
+    fn time(&self, expected: f32, weight: f32) -> f32 {
+        (self.hours + expected * weight) / (self.drop + weight)
+    }
+
+    /// There is more observed than mixed in.
+    fn measured(&self) -> bool {
+        self.drop >= BAND_PRIOR_DROP
+    }
+}
+
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Curve {
     pub bands: [Band; BANDS],
 }
 
-/// A curve with the speed from the specs, without which it can't be read.
-#[derive(Clone, Copy)]
-struct Reading<'a> {
-    curve: &'a Curve,
-    /// Speed from the specs, % an hour.
-    prior: f32,
-}
-
 impl Curve {
-    fn learn(&mut self, percent: u8, drop: f32, hours: f32, prior: f32) {
-        let band = &mut self.bands[band_of(percent)];
-        band.drop += drop;
-        band.hours += hours;
-        let memory = BAND_MEMORY_DROP / prior;
-        if band.hours > memory {
-            let keep = memory / band.hours;
-            band.drop *= keep;
-            band.hours *= keep;
-        }
+    fn observed(&self) -> f32 {
+        self.bands.iter().map(|b| b.drop).sum()
     }
 
-    fn observed_hours(&self) -> f32 {
-        self.bands.iter().map(|b| b.hours).sum()
+    /// Hours per percent on average. `expected` is what to lean on without data.
+    fn average(&self, expected: f32) -> f32 {
+        let even = &self.bands[BOTTOM..];
+        let all = Band { drop: even.iter().map(|b| b.drop).sum(), hours: even.iter().map(|b| b.hours).sum() };
+        all.time(expected, PRIOR_DROP)
+    }
+
+    /// Hours per percent in every part of the charge.
+    fn times(&self, expected: [f32; BANDS]) -> [f32; BANDS] {
+        let mut times = expected;
+        for band in (0..BANDS).rev() {
+            let bottom = band < BOTTOM;
+            // Nothing is known about the bottom: at least it doesn't last longer than the part above.
+            let expected = if bottom { expected[band].min(times[band + 1]) } else { expected[band] };
+            times[band] = self.bands[band].time(expected, if bottom { BOTTOM_PRIOR_DROP } else { BAND_PRIOR_DROP });
+        }
+        times
     }
 }
 
-impl Reading<'_> {
-    fn average_rate(&self) -> f32 {
-        let drop: f32 = self.curve.bands.iter().map(|b| b.drop).sum();
-        (drop + PRIOR_DROP) / (self.curve.observed_hours() + PRIOR_DROP / self.prior)
+/// How today's drain differs from the usual one: over the last percents real time against the forecast.
+#[derive(Clone, Copy, Default, Debug)]
+struct Pace {
+    real: f32,
+    promised: f32,
+}
+
+impl Pace {
+    /// How many percent of discharge "as usual" are worth.
+    const TRUST_DROP: f32 = 5.0;
+    /// After this many percent an observation counts a third.
+    const MEMORY_DROP: f32 = 20.0;
+
+    fn learn(&mut self, drop: f32, real: f32, promised: f32) {
+        let keep = (-drop / Self::MEMORY_DROP).exp();
+        self.real = self.real * keep + real;
+        self.promised = self.promised * keep + promised;
     }
 
-    /// Speed around the given percentage, % an hour.
-    fn rate(&self, percent: u8) -> f32 {
-        let band = self.curve.bands[band_of(percent)];
-        let weight = BAND_PRIOR_DROP / self.prior;
-        (band.drop + self.average_rate() * weight) / (band.hours + weight)
-    }
-
-    /// Minutes from this percentage to zero.
-    fn minutes(&self, percent: u8) -> f32 {
-        (1..=percent).map(|p| 60.0 / self.rate(p)).sum()
+    /// 1.2: the charge lasts 20% longer than usual. `usual` is in hours per percent.
+    fn factor(&self, usual: f32) -> f32 {
+        let same = usual * Self::TRUST_DROP;
+        ((self.real + same) / (self.promised + same)).clamp(0.5, 2.0)
     }
 }
 
@@ -110,8 +143,10 @@ pub type Curves = [Curve; 3];
 #[derive(Clone, Debug)]
 pub struct Forecast {
     pub curves: Curves,
+    /// Hours per percent from the specs.
     prior: f32,
     anchors: [Option<Anchor>; 3],
+    pace: Pace,
 }
 
 impl Default for Forecast {
@@ -142,17 +177,37 @@ pub struct Stretch {
 impl Forecast {
     /// `hours`: battery life of the model from the specs.
     pub fn new(hours: f32, curves: Curves) -> Self {
-        Self { curves, prior: 100.0 / hours, anchors: [None; 3] }
+        Self { curves, prior: hours / 100.0, anchors: [None; 3], pace: Pace::default() }
     }
 
-    fn read(&self, side: usize) -> Reading<'_> {
-        Reading { curve: &self.curves[side], prior: self.prior }
+    fn average(&self, side: usize) -> f32 {
+        let other = other(side).map_or(self.prior, |other| self.curves[other].average(self.prior));
+        self.curves[side].average(other)
+    }
+
+    /// Hours per percent in every part of the charge, as usual.
+    fn times(&self, side: usize) -> [f32; BANDS] {
+        let average = self.average(side);
+        let expected = other(side).map_or([average; BANDS], |other| {
+            // The batteries of a pair are of the same age, so their curves have the same shape.
+            let curve = &self.curves[other];
+            let theirs = curve.average(self.prior);
+            curve.times([theirs; BANDS]).map(|time| time * average / theirs)
+        });
+        self.curves[side].times(expected)
+    }
+
+    /// The same, but the way it goes today.
+    fn times_today(&self, side: usize) -> [f32; BANDS] {
+        let factor = self.pace.factor(self.average(side));
+        self.times(side).map(|time| time * factor)
     }
 
     /// Takes in a new state. `now` is in seconds. Returns true if the model has changed.
     pub fn observe(&mut self, status: &Status, now: f64) -> bool {
         let mut learned = false;
         for (side, unit) in status.units() {
+            let usual = self.times(side);
             let anchor = &mut self.anchors[side];
             if !unit.worn() || !unit.present() {
                 // An earbud on the desk waits where it stopped. In a charger or with a new percentage everything starts over.
@@ -173,9 +228,11 @@ impl Forecast {
                 Some(old) => {
                     let drop = (old.percent - unit.percent) as f32;
                     let hours = ((now - old.since) / 3600.0) as f32;
-                    let sane = hours > 0.0 && hours / drop <= TOO_SLOW / self.prior;
+                    let sane = hours > 0.0 && hours / drop <= TOO_SLOW * self.prior;
                     if old.exact && sane {
-                        self.curves[side].learn(old.percent, drop, hours, self.prior);
+                        let band = band_of(old.percent);
+                        self.pace.learn(drop, hours, usual[band] * drop);
+                        self.curves[side].bands[band].learn(drop, hours);
                         learned = true;
                     }
                     let step = if sane { fresh.step.max(drop as u8) } else { fresh.step };
@@ -197,19 +254,20 @@ impl Forecast {
             .units()
             .filter(|(_, u)| u.present() && (u.worn() || !any_worn))
             .map(|(side, unit)| {
-                let curve = self.read(side);
-                let rate = curve.rate(unit.percent);
+                let times = self.times_today(side);
+                let band = band_of(unit.percent);
                 // The current percent is partly spent, but never more than all of it.
                 // With sources that jump by 10% much more time passes within one step.
                 let spent = self.anchors[side].map_or(0.0, |a| {
                     let passed = (a.passed(now) / 60.0) as f32;
-                    passed.clamp(0.0, 60.0 / rate * a.step as f32)
+                    passed.clamp(0.0, times[band] * 60.0 * a.step as f32)
                 });
                 Estimate {
                     percent: unit.percent,
-                    minutes: (curve.minutes(unit.percent) - spent).max(0.0),
-                    rate,
-                    trusted: curve.curve.observed_hours() >= TRUST_DROP / self.prior,
+                    minutes: (minutes(&times, unit.percent) - spent).max(0.0),
+                    rate: 1.0 / times[band],
+                    trusted: self.curves[side].observed() >= TRUST_DROP
+                        && (band >= BOTTOM || self.measured(side, band)),
                     side,
                 }
             })
@@ -220,20 +278,39 @@ impl Forecast {
         ((minutes + ROUNDING) / match_minutes) as u32
     }
 
-    /// How many minutes every ten percent last, bottom up. They add up to `full_minutes`.
+    /// This part of the charge was measured on this earbud or on the other one.
+    fn measured(&self, side: usize, band: usize) -> bool {
+        let known = |side: usize| self.curves[side].bands[band].measured();
+        known(side) || other(side).is_some_and(known)
+    }
+
+    /// How many minutes every ten percent usually last, bottom up.
     pub fn stretches(&self, side: usize) -> [Stretch; BANDS] {
-        let reading = self.read(side);
+        let times = self.times(side);
         std::array::from_fn(|band| Stretch {
-            minutes: 600.0 / reading.rate(band as u8 * 10 + 1),
-            // There is more observed than mixed in from the overall speed.
-            measured: reading.curve.bands[band].hours >= BAND_PRIOR_DROP / self.prior,
+            minutes: times[band] * 600.0,
+            measured: self.curves[side].bands[band].measured(),
         })
     }
 
-    /// How many minutes a full battery lasts.
+    /// How many minutes a full battery lasts the way it goes today.
     pub fn full_minutes(&self, side: usize) -> f32 {
-        self.read(side).minutes(100)
+        minutes(&self.times_today(side), 100)
     }
+}
+
+/// The other earbud of the pair.
+fn other(side: usize) -> Option<usize> {
+    match side {
+        LEFT => Some(RIGHT),
+        RIGHT => Some(LEFT),
+        _ => None,
+    }
+}
+
+/// Minutes from this percentage to zero.
+fn minutes(times: &[f32; BANDS], percent: u8) -> f32 {
+    (1..=percent).map(|p| times[band_of(p)] * 60.0).sum()
 }
 
 /// A countdown to show. The forecast gets refined with every percent and would jump by several
@@ -296,7 +373,7 @@ impl Countdown {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::status::{Charge, LEFT, Placement, RIGHT, Unit, WHOLE};
+    use crate::status::{Charge, Placement, Unit, WHOLE};
 
     fn worn(percent: u8) -> Unit {
         Unit { percent, placement: Placement::Worn, charging: false }
@@ -345,7 +422,61 @@ mod tests {
         }
         let e = f.estimate(&both(30, 30), now).unwrap();
         assert!(e.minutes < 40.0, "the last 30% burn in half an hour: {e:?}");
-        assert!(f.read(LEFT).rate(80) < 26.0);
+        assert!(1.0 / f.times(LEFT)[7] < 26.0);
+    }
+
+    /// The curves measured on Buds2 Pro three years old. The left earbud has never been drained to the bottom,
+    /// the right one went from 10% to 3% in six minutes.
+    fn worn_out() -> Curves {
+        let curve = |bands: [(f32, f32); BANDS]| Curve { bands: bands.map(|(drop, hours)| Band { drop, hours }) };
+        let mut curves = Curves::default();
+        let even =
+            [(20.0, 1.3), (20.0, 1.4), (20.0, 1.5), (20.0, 1.5), (20.0, 1.5), (20.0, 1.55), (20.0, 1.3), (20.0, 1.3)];
+        let whole = |bottom: [(f32, f32); BOTTOM]| {
+            curve(std::array::from_fn(|i| if i < BOTTOM { bottom[i] } else { even[i - BOTTOM] }))
+        };
+        curves[LEFT] = whole([(0.0, 0.0), (6.0, 0.178)]);
+        curves[RIGHT] = whole([(7.0, 0.094), (0.0, 0.0)]);
+        curves
+    }
+
+    #[test]
+    fn earbuds_learn_from_each_other() {
+        let f = Forecast::new(DEFAULT_HOURS, worn_out());
+        for side in [LEFT, RIGHT] {
+            let left = minutes(&f.times(side), 20);
+            assert!((22.0..45.0).contains(&left), "20% of side {side} are not an hour: {left}");
+        }
+        assert!(f.estimate(&both(10, 10), 0.0).unwrap().trusted);
+        // The average speed knows nothing about the bottom, and the forecast admits it.
+        let mut young = f.clone();
+        young.curves.iter_mut().for_each(|c| c.bands[..BOTTOM].fill(Band::default()));
+        assert!(young.estimate(&both(60, 60), 0.0).unwrap().trusted);
+        assert!(!young.estimate(&both(10, 10), 0.0).unwrap().trusted);
+    }
+
+    /// A call drains twice as fast as music: the forecast has to follow today, and the habit comes back later.
+    #[test]
+    fn follows_the_way_it_goes_today() {
+        let usual = |_| 15.0;
+        let mut f = Forecast::default();
+        let mut now = 0.0;
+        for _ in 0..4 {
+            now = drain(&mut f, 100, 1, now, usual);
+            f.pause();
+        }
+        let before = f.full_minutes(LEFT);
+        assert!((before - 400.0).abs() < 15.0, "{before}");
+        now = drain(&mut f, 100, 80, now, |_| 30.0);
+        let today = f.estimate(&both(80, 80), now).unwrap();
+        // 80% are 320 minutes as usual and 160 the way it goes today: the forecast is closer to today.
+        assert!((160.0..240.0).contains(&today.minutes), "{today:?}");
+        assert!(today.rate > 20.0, "{today:?}");
+        // The chart keeps the usual speed.
+        assert!(f.stretches(LEFT)[3].minutes > 38.0);
+        now = drain(&mut f, 79, 20, now, usual);
+        let back = f.estimate(&both(20, 20), now).unwrap();
+        assert!((back.rate - 15.0).abs() < 1.5, "{back:?}");
     }
 
     #[test]

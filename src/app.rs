@@ -4,6 +4,7 @@
 use crate::anim::{self, Tween};
 use crate::forecast::{Countdown, Forecast};
 use crate::gfx::{Canvas, Color, Gfx};
+use crate::history::History;
 use crate::lang::Lang;
 use crate::link::{self, Event, Headset, Notify, Source};
 use crate::models::{CaseShape, Form};
@@ -113,6 +114,7 @@ struct App {
     store: Store,
     forecast: Forecast,
     countdown: Countdown,
+    history: History,
     /// The last headphones that were connected.
     headset: Option<Headset>,
     waiting: Waiting,
@@ -251,6 +253,7 @@ pub fn run(
         startup::repair();
         let lang = store.settings.lang();
         // The chart can be opened without headphones too: it tells about the last ones.
+        let history = History::beside(store.path());
         let forecast = store.latest().map_or_else(Forecast::default, |m| Forecast::new(m.hours, m.curves.clone()));
         let view = view::build(&view::Input {
             lang,
@@ -283,6 +286,7 @@ pub fn run(
             store,
             forecast,
             countdown: Countdown::default(),
+            history,
             headset: None,
             waiting: Waiting::Away,
             status: None,
@@ -389,6 +393,7 @@ impl App {
         self.waiting = waiting;
         self.status = None;
         self.forecast.pause();
+        self.history.record(shell::now(), 0, None);
     }
 
     /// Other headphones have another battery: the forecast and the signal start from their own memory.
@@ -405,6 +410,7 @@ impl App {
     fn on_status(&mut self, status: Status) {
         let Some(headset) = &self.headset else { return };
         let now = shell::now();
+        self.history.record(now, self.store.number(headset.address), Some(&status));
         let learned = self.forecast.observe(&status, now);
         let estimate = self.forecast.estimate(&status, now);
         self.status = Some(status);

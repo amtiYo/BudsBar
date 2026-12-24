@@ -131,6 +131,15 @@ impl Store {
         device
     }
 
+    /// The number of these headphones in the file, for the log: it has no addresses.
+    pub fn number(&self, address: u64) -> usize {
+        self.devices.iter().position(|d| d.address == address).map_or(0, |i| i + 1)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     /// The headphones that were connected last.
     pub fn latest(&self) -> Option<&Memory> {
         let at = |d: &Memory| d.last_seen.map_or(0.0, |s| s.at);
