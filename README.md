@@ -111,7 +111,7 @@ You can check the forecast on your own headphones, see [CONTRIBUTING.md](CONTRIB
 
 ## Build
 
-You need [rustup](https://rustup.rs) and nothing else: no Visual Studio, no Windows SDK.
+You need [rustup](https://rustup.rs) and nothing else: no Visual Studio, no Windows SDK. The script installs the toolchain, runs the tests and puts the program into `dist`.
 
     ./build.ps1
 

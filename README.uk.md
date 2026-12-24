@@ -105,7 +105,7 @@
 
 ## Збірка
 
-Потрібен тільки [rustup](https://rustup.rs), без Visual Studio і Windows SDK.
+Потрібен тільки [rustup](https://rustup.rs), без Visual Studio і Windows SDK. Скрипт поставить тулчейн, прожене тести й покладе програму в `dist`.
 
     ./build.ps1
 

@@ -6,7 +6,10 @@ BudsBar does one thing: it tells whether the headphones will last. It has to sta
 
 ## Start
 
-1. Install [rustup](https://rustup.rs). It downloads the right toolchain by itself, Visual Studio and the Windows SDK are not needed.
+1. Install [rustup](https://rustup.rs) and the toolchain. Visual Studio and the Windows SDK are not needed.
+
+       rustup toolchain install stable-x86_64-pc-windows-gnullvm --profile minimal --component clippy,rustfmt
+
 2. Run the program with fake headphones:
 
        cargo run --example demo -- "Galaxy Buds2 Pro" 82 81 worn

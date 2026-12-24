@@ -13,7 +13,13 @@ cargo run --example demo -- "Galaxy Buds2 Pro" 82 81 worn   # the real program w
 ./build.ps1                         # tests and dist\BudsBar.exe
 ```
 
-The toolchain comes from `rust-toolchain.toml` by itself. Visual Studio and the Windows SDK are not needed.
+If cargo says `target tuple in channel name`, the toolchain is not installed yet. `build.ps1` installs it, or do it by hand:
+
+```powershell
+rustup toolchain install stable-x86_64-pc-windows-gnullvm --profile minimal --component clippy,rustfmt
+```
+
+Visual Studio and the Windows SDK are not needed.
 
 ## Where things are
 
