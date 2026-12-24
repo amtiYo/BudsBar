@@ -93,6 +93,15 @@ struct Anchor {
     exact: bool,
     /// Сколько процентов источник перепрыгивает за раз.
     step: u8,
+    /// Наушник сняли, когда от процента прошло столько секунд. Дальше они не идут.
+    stopped: Option<f64>,
+}
+
+impl Anchor {
+    /// Сколько секунд этот процент уже расходуется.
+    fn passed(&self, now: f64) -> f64 {
+        self.stopped.unwrap_or(now - self.since)
+    }
 }
 
 /// Кривые левого, правого и общей батареи.
@@ -139,10 +148,17 @@ impl Forecast {
         for (side, unit) in status.units() {
             let anchor = &mut self.anchors[side];
             if !unit.worn() || !unit.present() {
-                *anchor = None;
+                // Лежащий наушник ждёт на том же месте, а в зарядке или с новым процентом всё начнётся заново.
+                *anchor = anchor
+                    .filter(|a| unit.present() && !unit.charging && a.percent == unit.percent)
+                    .map(|a| Anchor { stopped: Some(a.passed(now)), ..a });
                 continue;
             }
-            let fresh = Anchor { percent: unit.percent, since: now, exact: false, step: status.step };
+            // Снова надели. Скорость по этому проценту не считаем: пока наушник лежал, он тоже чуть садился.
+            if let Some(Anchor { stopped: Some(passed), .. }) = *anchor {
+                *anchor = anchor.map(|a| Anchor { since: now - passed, exact: false, stopped: None, ..a });
+            }
+            let fresh = Anchor { percent: unit.percent, since: now, exact: false, step: status.step, stopped: None };
             match *anchor {
                 None => *anchor = Some(fresh),
                 Some(old) if unit.percent == old.percent => {}
@@ -179,7 +195,7 @@ impl Forecast {
                 // Текущий процент уже частично истрачен, но не больше чем целиком.
                 // У источников, которые прыгают по 10%, внутри шага проходит куда больше времени.
                 let spent = self.anchors[side].map_or(0.0, |a| {
-                    let passed = ((now - a.since) / 60.0) as f32;
+                    let passed = (a.passed(now) / 60.0) as f32;
                     passed.clamp(0.0, 60.0 / rate * a.step as f32)
                 });
                 Estimate {
@@ -208,21 +224,42 @@ impl Forecast {
 #[derive(Default)]
 pub struct Countdown {
     shown: Option<(f32, f64)>,
+    /// Наушники сняты, отсчёт стоит. Здесь разница между показанным и прогнозом на этот момент.
+    held: Option<f32>,
 }
 
 impl Countdown {
     /// За столько минут расхождение с прогнозом сокращается втрое.
     const SETTLE: f32 = 8.0;
 
+    /// Расхождение, которое уже не догнать: сменился наушник или комп спал.
+    fn too_far(error: f32, estimate: f32) -> bool {
+        error.abs() > (estimate * 0.1).max(12.0)
+    }
+
+    /// Пока наушники сняты: число не меняется, если не изменился сам прогноз.
+    pub fn hold(&mut self, estimate: f32, now: f64) -> f32 {
+        let ahead = self.held.unwrap_or_else(|| {
+            let ahead = self.shown.map_or(0.0, |(minutes, at)| minutes - ((now - at) / 60.0) as f32 - estimate);
+            if Self::too_far(ahead, estimate) { 0.0 } else { ahead }
+        });
+        let value = (estimate + ahead).max(0.0);
+        (self.shown, self.held) = (Some((value, now)), Some(ahead));
+        value
+    }
+
     pub fn update(&mut self, estimate: f32, now: f64) -> f32 {
+        // Сколько наушники пролежали, в отсчёт не входит.
+        if self.held.take().is_some() {
+            self.shown = self.shown.map(|(minutes, _)| (minutes, now));
+        }
         let value = match self.shown {
             None => estimate,
             Some((minutes, at)) => {
                 let passed = ((now - at) / 60.0).max(0.0) as f32;
                 let expected = minutes - passed;
                 let error = estimate - expected;
-                // Большая разница значит, что сменился наушник или комп спал: догонять нечего.
-                if error.abs() > (estimate * 0.1).max(12.0) || passed > 10.0 {
+                if Self::too_far(error, estimate) || passed > 10.0 {
                     estimate
                 } else {
                     expected + error * (1.0 - (-passed / Self::SETTLE).exp())
@@ -235,7 +272,7 @@ impl Countdown {
     }
 
     pub fn reset(&mut self) {
-        self.shown = None;
+        *self = Self::default();
     }
 }
 
@@ -349,6 +386,36 @@ mod tests {
             last = shown;
         }
         assert!((last - 219.0).abs() < 1.0, "отсчёт догнал прогноз: {last}");
+    }
+
+    /// Снял, полежали, надел: время стоит и продолжается с того же места.
+    #[test]
+    fn time_stands_still_while_both_are_off() {
+        let off = |p| {
+            let unit = Unit { placement: Placement::Out, ..worn(p) };
+            Status::pair(unit, unit, None)
+        };
+        let (mut f, mut c) = (Forecast::default(), Countdown::default());
+        let minutes = |f: &Forecast, status: &Status, now: f64| f.estimate(status, now).unwrap().minutes;
+        f.observe(&both(50, 50), 0.0);
+        c.update(minutes(&f, &both(50, 50), 0.0), 0.0);
+        let before = c.update(minutes(&f, &both(50, 50), 120.0), 120.0);
+        for at in [120.0, 1_800.0, 7_200.0] {
+            f.observe(&off(50), at);
+            let shown = c.hold(minutes(&f, &off(50), at), at);
+            assert!((shown - before).abs() < 0.01, "на {at} с: {before} -> {shown}");
+        }
+        f.observe(&both(50, 50), 7_300.0);
+        let after = c.update(minutes(&f, &both(50, 50), 7_300.0), 7_300.0);
+        assert!((after - before).abs() < 0.01, "{before} -> {after}");
+        // Дальше снова идёт, а время на столе не попадает в выученный расход.
+        let later = c.update(minutes(&f, &both(50, 50), 7_330.0), 7_330.0);
+        assert!((after - later - 0.5).abs() < 0.05, "{after} -> {later}");
+        f.observe(&both(49, 49), 7_360.0);
+        assert_eq!(f.curves[0], Curve::default());
+        // Пока лежали, сели на процент: время честно уменьшилось.
+        f.observe(&off(48), 9_000.0);
+        assert!(c.hold(minutes(&f, &off(48), 9_000.0), 9_000.0) < later);
     }
 
     #[test]

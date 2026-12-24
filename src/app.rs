@@ -318,9 +318,11 @@ impl App {
         let now = shell::now();
         let mut estimate = self.status.as_ref().and_then(|s| self.forecast.estimate(s, now));
         let worn = self.status.is_some_and(|s| s.worn());
+        let charging = self.status.is_some_and(|s| s.units().any(|(_, u)| u.charging));
         match &mut estimate {
             Some(e) if worn => e.minutes = self.countdown.update(e.minutes, now),
-            // Снятые почти не садятся, а в кейсе заряжаются: отсчитывать нечего.
+            // Снятые почти не садятся: время стоит, пока их снова не наденут.
+            Some(e) if !charging => e.minutes = self.countdown.hold(e.minutes, now),
             _ => self.countdown.reset(),
         }
         let minutes_visible = self.flyout_canvas.is_some() || self.store.settings.second_line == SecondLine::Time;

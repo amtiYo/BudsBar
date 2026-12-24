@@ -160,18 +160,16 @@ pub fn build(input: &Input) -> View {
             Charge::Pair(pair) => pair,
             Charge::Whole(unit) => [unit; 2],
         }
-        .map(|u| (u.percent as f32 / 100.0, u.present() && (u.worn() || !any_worn))),
+        .map(|u| (u.percent as f32 / 100.0, u.present() && (u.worn() || !any_worn && level != Level::Resting))),
         percent: Some(estimate.percent),
         worn: any_worn,
-        second: match (doing, input.settings.second_line) {
-            (Doing::Charging, _) => Some("заряжаются".into()),
-            (_, SecondLine::Nothing) => None,
-            (Doing::Off, _) if matches == 0 => Some("заряди".into()),
-            (Doing::Off, _) => Some("сняты".into()),
-            (Doing::InCase, _) => Some("в кейсе".into()),
-            (_, SecondLine::Matches) if matches == 0 => Some("заряди".into()),
-            (_, SecondLine::Matches) => Some(count(matches)),
-            (_, SecondLine::Time) => Some(duration(estimate.minutes, "м")),
+        // Что наушники сняты, видно по серому значку, писать об этом незачем.
+        second: match input.settings.second_line {
+            _ if doing == Doing::Charging => Some("заряжаются".into()),
+            SecondLine::Matches if matches == 0 => Some("заряди".into()),
+            SecondLine::Matches => Some(count(matches)),
+            SecondLine::Time => Some(duration(estimate.minutes, "м")),
+            SecondLine::Nothing => None,
         },
         title: match doing {
             Doing::Charging => "Заряжаются".into(),
@@ -427,9 +425,10 @@ mod tests {
     fn both_off_means_time_stands_still() {
         let out = |percent| placed(percent, Placement::Out, false);
         let v = view(out(61), out(90));
-        assert_eq!((v.level, v.percent, v.second.as_deref()), (Level::Resting, Some(61), Some("сняты")));
+        assert_eq!((v.level, v.percent, v.second.as_deref()), (Level::Resting, Some(61), Some("4 игры")));
         assert_eq!((v.title.as_str(), v.detail.as_str()), ("Наушники сняты", "Хватит на 4 игры, это примерно 3 ч 3 мин"));
         assert_eq!(v.footer, "Обычный расход примерно 20% в час");
+        assert_eq!(v.buds.map(|b| b.1), [false, false], "оба серые");
         // Заряда мало: снятые самое время зарядить, но пищать некому.
         let v = view(out(10), out(30));
         assert_eq!((v.level, v.second.as_deref()), (Level::Low, Some("заряди")));
@@ -446,7 +445,7 @@ mod tests {
         let full = placed(100, Placement::InCase, false);
         let filling = placed(80, Placement::InCase, true);
         let v = view(full, full);
-        assert_eq!((v.level, v.title.as_str(), v.second.as_deref()), (Level::Resting, "Наушники в кейсе", Some("в кейсе")));
+        assert_eq!((v.level, v.title.as_str(), v.second.as_deref()), (Level::Resting, "Наушники в кейсе", Some("7 игр")));
         // Один уже полный, второй ещё нет.
         assert_eq!(view(full, filling).title, "Заряжаются");
         // Один на столе, второй в кейсе: пара не заряжается, это видно по подписям.

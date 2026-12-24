@@ -9,7 +9,7 @@ use crate::view::{Gauge, Kind, Level, Part, View};
 
 /// Рисунок наушников целиком: пара или полноразмерные.
 fn headset(c: &mut Canvas, v: &View, t: &Theme, color: Color, at: (f32, f32), k: f32) {
-    let fills = v.buds.map(|(level, active)| Fill { level, color: if active { color } else { t.idle }, empty: t.faint });
+    let fills = v.buds.map(|(level, active)| Fill { level, color: if active { color } else { t.faint }, empty: t.faint });
     icons::whole(c, v.form, at, k, fills);
 }
 
@@ -283,8 +283,8 @@ pub fn main_page(c: &mut Canvas, v: &View, t: &Theme, name: &str, pointer: Point
 
     let column = (RIGHT - MARGIN) / v.parts.len().max(1) as f32;
     for (i, part) in v.parts.iter().enumerate() {
-        // Пока второй играет, лежащий в прогнозе не участвует и предупреждать цветом ему не о чем.
-        let color = if part.idle && v.worn { t.idle } else { t.level_fill(v.level, t.text) };
+        // Снятый серый, как и на панели. Исключение: сняты оба, а заряда мало, тогда цвет зовёт зарядить.
+        let color = if part.idle && (v.worn || v.level == Level::Resting) { t.faint } else { t.level_fill(v.level, t.text) };
         item(p.c, t, v.form, part, color, MARGIN + column * (i as f32 + 0.5));
     }
     p.hits
