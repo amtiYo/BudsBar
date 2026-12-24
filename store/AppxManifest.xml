@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The package for the Microsoft Store. pack.ps1 fills in the identity and the version. -->
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap desktop rescap">
+  <Identity Name="megatocha.BudsBar" Publisher="CN=megatocha" Version="1.0.0.0" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>BudsBar</DisplayName>
+    <PublisherDisplayName>megatocha</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-US" />
+    <Resource Language="de-DE" />
+    <Resource Language="es-ES" />
+    <Resource Language="fr-FR" />
+    <Resource Language="it-IT" />
+    <Resource Language="pl-PL" />
+    <Resource Language="pt-BR" />
+    <Resource Language="tr-TR" />
+    <Resource Language="ru-RU" />
+    <Resource Language="uk-UA" />
+    <Resource Language="ja-JP" />
+    <Resource Language="ko-KR" />
+    <Resource Language="zh-CN" />
+  </Resources>
+  <Applications>
+    <Application Id="BudsBar" Executable="BudsBar.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="BudsBar" Description="Headphone battery on the taskbar" BackgroundColor="#1F2328"
+                          Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <!-- "Start with Windows" in the settings turns it on, see src/startup.rs. -->
+        <desktop:Extension Category="windows.startupTask" Executable="BudsBar.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="BudsBar" Enabled="false" DisplayName="BudsBar" />
+        </desktop:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <DeviceCapability Name="bluetooth" />
+  </Capabilities>
+</Package>
