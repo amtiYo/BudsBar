@@ -17,6 +17,8 @@ fn main() -> windows::core::Result<()> {
     let gfx = Gfx::new()?;
     let worn = |percent| Unit { percent, placement: Placement::Worn, charging: false };
     let in_case = |percent| Unit { percent, placement: Placement::InCase, charging: true };
+    let out = |percent| Unit { percent, placement: Placement::Out, charging: false };
+    let full = Unit { percent: 100, placement: Placement::InCase, charging: false };
     let pair = |left, right| Some(Status::pair(left, right, None));
     const MINE: &str = "Galaxy Buds2 Pro";
     let states = [
@@ -26,6 +28,11 @@ fn main() -> windows::core::Result<()> {
         ("low", MINE, Waiting::Away, pair(worn(9), worn(14))),
         ("one", MINE, Waiting::Away, pair(in_case(80), worn(64))),
         ("charging", MINE, Waiting::Away, pair(in_case(41), in_case(38))),
+        ("off", MINE, Waiting::Away, pair(out(61), out(59))),
+        ("off-last", MINE, Waiting::Away, pair(out(27), out(24))),
+        ("off-low", MINE, Waiting::Away, pair(out(9), out(14))),
+        ("off-one", MINE, Waiting::Away, pair(out(61), in_case(80))),
+        ("in-case", MINE, Waiting::Away, pair(full, full)),
         ("away", MINE, Waiting::Away, None),
         ("stem", "AirPods Pro", Waiting::Away, pair(worn(60), worn(70))),
         ("stem-whole", "Redmi Buds 5 Pro", Waiting::Away, Some(Status::whole(70))),

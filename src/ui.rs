@@ -99,7 +99,7 @@ pub fn widget(c: &mut Canvas, v: &View, t: &Theme, bar: Bar, fit: Fit, press: Pr
     c.stroke(button, 4.0, 1.0, t.line.fade(press.hover * 0.8));
 
     let fill = t.level_fill(v.level, t.text);
-    let calm = matches!(v.level, Level::Good | Level::Charging);
+    let calm = matches!(v.level, Level::Good | Level::Charging | Level::Resting);
     let quiet = if calm { t.muted } else { t.level(v.level, t.text) };
 
     let (icon, k) = (icon_size(v.form), icon_scale(v.form));

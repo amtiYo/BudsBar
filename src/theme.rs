@@ -136,7 +136,7 @@ impl Theme {
     pub fn level(&self, level: Level, calm: Color) -> Color {
         match level {
             Level::Good => calm,
-            Level::Away => self.muted,
+            Level::Away | Level::Resting => self.muted,
             Level::Charging => self.good,
             Level::LastMatch => self.caution,
             Level::Low => self.critical,

@@ -10,6 +10,8 @@ pub enum Level {
     /// Наушники не подключены.
     Away,
     Charging,
+    /// Сняты, а заряда хватает: время стоит, делать ничего не надо.
+    Resting,
     /// Хватит на две игры и больше.
     Good,
     /// Хватит на одну.
@@ -88,6 +90,33 @@ pub struct View {
     pub footer: String,
 }
 
+/// Что с наушниками, заряд которых известен.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Doing {
+    /// Хотя бы один в ухе, заряд расходуется.
+    Playing,
+    Charging,
+    /// Сняты и лежат: почти не садятся, поэтому времени окончания у них нет.
+    Off,
+    /// В кейсе, но уже полные или кейс сам сел.
+    InCase,
+}
+
+impl Doing {
+    fn of(status: &Status) -> Self {
+        let any = |test: fn(&Unit) -> bool| status.units().any(|(_, u)| u.present() && test(&u));
+        if status.worn() {
+            Self::Playing
+        } else if any(|u| u.placement == Placement::Out && !u.charging) {
+            Self::Off
+        } else if any(|u| u.charging) {
+            Self::Charging
+        } else {
+            Self::InCase
+        }
+    }
+}
+
 pub struct Input<'a> {
     pub looks: Looks,
     pub waiting: Waiting,
@@ -110,13 +139,15 @@ pub fn build(input: &Input) -> View {
 
     let match_minutes = input.settings.match_minutes as f32;
     let matches = Forecast::matches(estimate.minutes, match_minutes);
-    let any_worn = status.worn();
-    let charging = !any_worn && status.units().any(|(_, u)| u.charging);
-    let level = match matches {
-        _ if charging => Level::Charging,
-        0 => Level::Low,
-        1 => Level::LastMatch,
-        _ => Level::Good,
+    let doing = Doing::of(status);
+    let any_worn = doing == Doing::Playing;
+    // О малом заряде напоминаем и снятым: как раз сейчас их удобно зарядить.
+    let level = match (doing, matches) {
+        (Doing::Charging, _) => Level::Charging,
+        (_, 0) => Level::Low,
+        (_, 1) => Level::LastMatch,
+        (Doing::Playing, _) => Level::Good,
+        _ => Level::Resting,
     };
     let about = if estimate.trusted { "" } else { "примерно " };
 
@@ -130,23 +161,26 @@ pub fn build(input: &Input) -> View {
         .map(|u| (u.percent as f32 / 100.0, u.present() && (u.worn() || !any_worn))),
         percent: Some(estimate.percent),
         worn: any_worn,
-        second: match input.settings.second_line {
-            _ if charging => Some("заряжаются".into()),
-            SecondLine::Matches if matches == 0 => Some("заряди".into()),
-            SecondLine::Matches => Some(count(matches)),
-            SecondLine::Time => Some(duration(estimate.minutes, "м")),
-            SecondLine::Nothing => None,
+        second: match (doing, input.settings.second_line) {
+            (Doing::Charging, _) => Some("заряжаются".into()),
+            (_, SecondLine::Nothing) => None,
+            (Doing::Off, _) if matches == 0 => Some("заряди".into()),
+            (Doing::Off, _) => Some("сняты".into()),
+            (Doing::InCase, _) => Some("в кейсе".into()),
+            (_, SecondLine::Matches) if matches == 0 => Some("заряди".into()),
+            (_, SecondLine::Matches) => Some(count(matches)),
+            (_, SecondLine::Time) => Some(duration(estimate.minutes, "м")),
         },
-        title: match matches {
-            _ if charging => "Заряжаются".into(),
-            0 => "На игру не хватит".into(),
-            1 => "Хватит на одну игру".into(),
-            _ => format!("Хватит на {}", count_accusative(matches)),
+        title: match doing {
+            Doing::Charging => "Заряжаются".into(),
+            Doing::Off => "Наушники сняты".into(),
+            Doing::InCase => "Наушники в кейсе".into(),
+            Doing::Playing => enough(matches),
         },
-        detail: detail(&estimate, matches, charging, input.clock),
+        detail: detail(&estimate, matches, doing, input.clock),
         gauge: Some(Gauge::new(estimate.minutes, input.forecast.full_minutes(estimate.side), match_minutes)),
         parts: parts(status, input),
-        footer: format!("Расход {about}{}% в час", rate(estimate.rate)),
+        footer: format!("{} {about}{}% в час", if any_worn { "Расход" } else { "Обычный расход" }, rate(estimate.rate)),
     }
 }
 
@@ -200,18 +234,26 @@ fn waiting(input: &Input) -> View {
     }
 }
 
-fn detail(e: &Estimate, matches: u32, charging: bool, clock: f32) -> String {
-    if charging {
-        return match matches {
-            0 => "На игру пока не хватит".into(),
-            n => format!("Уже хватит на {}", count_accusative(n)),
-        };
+fn enough(matches: u32) -> String {
+    match matches {
+        0 => "На игру не хватит".into(),
+        n => format!("Хватит на {}", count_accusative(n)),
     }
+}
+
+fn detail(e: &Estimate, matches: u32, doing: Doing, clock: f32) -> String {
     let left = duration(e.minutes, "мин");
-    if matches == 0 {
-        return format!("Осталось {left}, лучше зарядить сейчас");
-    }
     let about = if e.trusted { "" } else { "примерно " };
+    match (doing, matches) {
+        (Doing::Charging, 0) => return "На игру пока не хватит".into(),
+        (Doing::Charging, n) => return format!("Уже хватит на {}", count_accusative(n)),
+        (Doing::Off, 0) => return "На игру не хватит, самое время зарядить".into(),
+        (Doing::InCase, 0) => return enough(0),
+        // Когда они сядут, зависит от того, когда их снова наденут: время на часах тут врало бы.
+        (Doing::Off | Doing::InCase, n) => return format!("{}, это {about}{left}", enough(n)),
+        (Doing::Playing, 0) => return format!("Осталось {left}, лучше зарядить сейчас"),
+        (Doing::Playing, _) => {}
+    }
     // Полноразмерным хватает на сутки и больше, время на часах тут только запутает.
     if e.minutes >= 12.0 * 60.0 {
         return format!("Ещё {about}{left}");
@@ -375,6 +417,40 @@ mod tests {
         assert_eq!(v.parts[0].caption, "Заряжается");
     }
 
+    fn placed(percent: u8, placement: Placement, charging: bool) -> Unit {
+        Unit { percent, placement, charging }
+    }
+
+    #[test]
+    fn both_off_means_time_stands_still() {
+        let out = |percent| placed(percent, Placement::Out, false);
+        let v = view(out(61), out(90));
+        assert_eq!((v.level, v.percent, v.second.as_deref()), (Level::Resting, Some(61), Some("сняты")));
+        assert_eq!((v.title.as_str(), v.detail.as_str()), ("Наушники сняты", "Хватит на 4 игры, это примерно 3 ч 3 мин"));
+        assert_eq!(v.footer, "Обычный расход примерно 20% в час");
+        // Заряда мало: снятые самое время зарядить, но пищать некому.
+        let v = view(out(10), out(30));
+        assert_eq!((v.level, v.second.as_deref()), (Level::Low, Some("заряди")));
+        assert_eq!(v.detail, "На игру не хватит, самое время зарядить");
+        assert!(!Alarm::default().check(&v));
+        // Один в ухе: играем как обычно.
+        let v = view(bud(61), out(20));
+        assert_eq!((v.level, v.title.as_str()), (Level::Good, "Хватит на 4 игры"));
+    }
+
+    #[test]
+    fn in_case_is_not_always_charging() {
+        let full = placed(100, Placement::InCase, false);
+        let filling = placed(80, Placement::InCase, true);
+        let v = view(full, full);
+        assert_eq!((v.level, v.title.as_str(), v.second.as_deref()), (Level::Resting, "Наушники в кейсе", Some("в кейсе")));
+        // Один уже полный, второй ещё нет.
+        assert_eq!(view(full, filling).title, "Заряжаются");
+        // Один на столе, второй в кейсе: пара не заряжается, это видно по подписям.
+        let v = view(placed(40, Placement::Out, false), filling);
+        assert_eq!((v.title.as_str(), v.parts[0].caption, v.parts[1].caption), ("Наушники сняты", "Не в ухе", "Заряжается"));
+    }
+
     #[test]
     fn words_agree_with_numbers() {
         let words: Vec<_> = [1, 2, 5, 11, 12, 21, 22].map(count).into();
@@ -387,10 +463,10 @@ mod tests {
         assert_eq!(duration(251.9, "м"), "4 ч 11 м");
         assert_eq!(duration(180.2, "мин"), "3 ч");
         assert_eq!(duration(0.4, "м"), "меньше минуты");
-        assert_eq!(detail(&e(251.0), 6, false, 601.9), "Ещё 4 ч 11 мин, до 14:12");
+        assert_eq!(detail(&e(251.0), 6, Doing::Playing, 601.9), "Ещё 4 ч 11 мин, до 14:12");
         // Время идёт, а момент окончания стоит на месте.
-        assert_eq!(detail(&e(250.0), 6, false, 602.9), "Ещё 4 ч 10 мин, до 14:12");
-        assert_eq!(detail(&e(120.0), 3, false, 23.0 * 60.0), "Ещё 2 ч, до 01:00");
+        assert_eq!(detail(&e(250.0), 6, Doing::Playing, 602.9), "Ещё 4 ч 10 мин, до 14:12");
+        assert_eq!(detail(&e(120.0), 3, Doing::Playing, 23.0 * 60.0), "Ещё 2 ч, до 01:00");
     }
 
     #[test]

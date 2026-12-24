@@ -327,14 +327,15 @@ impl App {
         unsafe {
             match estimate {
                 // Просыпаемся ровно тогда, когда на экране должна смениться минута.
-                Some(e) if minutes_visible => {
+                Some(e) if worn && minutes_visible => {
                     let left = (e.minutes.fract() * 60_000.0) as u32 + 50;
                     SetTimer(Some(self.hub), TIMER_FORECAST, left.max(1_000), None);
                 }
-                Some(_) => {
+                Some(_) if worn => {
                     SetCoalescableTimer(Some(self.hub), TIMER_FORECAST, RELAXED_MS, None, RELAXED_SLACK_MS);
                 }
-                None => {
+                // Снятые ждут, время не идёт: о переменах наушники сообщат сами.
+                _ => {
                     let _ = KillTimer(Some(self.hub), TIMER_FORECAST);
                 }
             }
