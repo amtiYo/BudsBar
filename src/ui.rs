@@ -379,16 +379,11 @@ pub fn usage_page(c: &mut Canvas, usage: &Usage, t: &Theme, pointer: Pointer, gr
     let plot = RIGHT - MARGIN - 46.0;
     let longest = usage.batteries.iter().flat_map(|b| b.stretches).map(|s| s.minutes).fold(1.0, f32::max);
     let height = |minutes: f32| (BASE - TOP) * minutes / longest;
-    let step = [5.0, 10.0, 20.0, 30.0, 60.0, 120.0, 180.0, 300.0, 600.0].into_iter().find(|s| longest / s < 3.0);
-    for minutes in step.iter().flat_map(|s| [*s, 2.0 * s]).filter(|m| *m <= longest) {
-        let y = p.c.snap(BASE - height(minutes));
-        p.c.fill(Rect::new(MARGIN, y, plot, 1.0), 0.0, t.line);
-        p.c.text(&view::duration(minutes, "мин"), CAPTION, RIGHT, y, Align::Right, t.muted);
-    }
 
     let column = plot / BANDS as f32;
     let width = if several { 9.0 } else { 14.0 };
     let group = width * usage.batteries.len() as f32 + if several { 2.0 } else { 0.0 };
+    let mut bars = Vec::new();
     for place in 0..BANDS {
         let band = BANDS - 1 - place;
         let left = MARGIN + column * place as f32;
@@ -404,14 +399,29 @@ pub fn usage_page(c: &mut Canvas, usage: &Usage, t: &Theme, pointer: Pointer, gr
         for (i, (battery, ink)) in usage.batteries.iter().zip(inks).enumerate() {
             let stretch = battery.stretches[band];
             let x = p.c.snap(left + (column - group) / 2.0 + i as f32 * (width + 2.0));
-            let h = height(stretch.minutes) * risen;
-            // Скруглён только верх: низ стоит на оси, лишнее срезано.
-            let bar = Rect::new(x, BASE - h, width, h + 4.0);
-            p.c.clipped(Rect::new(x, BASE - h, width, h), |c| match stretch.measured {
-                true => c.fill(bar, 3.0, ink),
-                false => c.stroke(bar, 3.0, 1.0, ink),
-            });
+            bars.push((x, height(stretch.minutes) * risen, stretch.measured, ink));
         }
+    }
+
+    let step = [5.0, 10.0, 20.0, 30.0, 60.0, 120.0, 180.0, 300.0, 600.0].into_iter().find(|s| longest / s < 3.0);
+    for minutes in step.iter().flat_map(|s| [*s, 2.0 * s]).filter(|m| *m <= longest) {
+        let y = p.c.snap(BASE - height(minutes));
+        p.c.text(&view::duration(minutes, "мин"), CAPTION, RIGHT, y, Align::Right, t.muted);
+        // Столбики полупрозрачные, и линия под ними просвечивала бы: ведём её только по свободным местам.
+        let mut from = MARGIN;
+        for &(x, ..) in bars.iter().filter(|(_, h, measured, _)| *measured && BASE - h < y + 1.0) {
+            p.c.fill(Rect::new(from, y, x - from, 1.0), 0.0, t.line);
+            from = x + width;
+        }
+        p.c.fill(Rect::new(from, y, MARGIN + plot - from, 1.0), 0.0, t.line);
+    }
+    for (x, h, measured, ink) in bars {
+        // Скруглён только верх: низ стоит на оси, лишнее срезано.
+        let bar = Rect::new(x, BASE - h, width, h + 4.0);
+        p.c.clipped(Rect::new(x, BASE - h, width, h), |c| match measured {
+            true => c.fill(bar, 3.0, ink),
+            false => c.stroke(bar, 3.0, 1.0, ink),
+        });
     }
     p.c.fill(Rect::new(MARGIN, BASE, plot, 1.0), 0.0, t.faint);
     for (text, x, align) in
