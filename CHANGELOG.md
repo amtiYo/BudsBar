@@ -4,7 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org). What users will notic
 
 ## Unreleased
 
-- The time left instead of the number of games: in the title, on the bar, where a piece is now an hour, and in the warning, which comes 30 minutes before the end or whenever you choose. Games are still in the settings, and whoever counts in them already keeps them.
+- The time left instead of the number of games: in the title, on the bar, where a piece is now an hour, and in the warning, which comes 30 minutes before the end or whenever you choose. Whoever has settings from an older version keeps counting in games.
+- Not only games: count in episodes, videos, podcasts, chapters, workouts or trips. The list opens from the length of a game in the settings, and each of them remembers its own length.
 - A page for the widget: the charge of one earbud, of both or none, and a place on the left of the taskbar.
 - The window is as tall as its page and changes its height smoothly.
 - The low battery signal is louder, higher and plays twice. The old one got lost in the sound of a game.

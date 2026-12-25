@@ -14,6 +14,36 @@ pub enum SecondLine {
     Nothing,
 }
 
+/// What the time left can be counted in, besides hours and minutes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Activity {
+    Game,
+    Episode,
+    Video,
+    Podcast,
+    Chapter,
+    Workout,
+    Trip,
+}
+
+impl Activity {
+    pub const ALL: [Self; 7] =
+        [Self::Game, Self::Episode, Self::Video, Self::Podcast, Self::Chapter, Self::Workout, Self::Trip];
+    /// How long they last until the user says otherwise.
+    const MINUTES: [u32; Self::ALL.len()] = [40, 25, 15, 45, 30, 60, 30];
+    /// Names for the file. The length of a game was there first and keeps its old key.
+    const NAMES: [&str; Self::ALL.len()] = ["game", "episode", "video", "podcast", "chapter", "workout", "trip"];
+    const KEYS: [&str; Self::ALL.len()] = [
+        "match_minutes",
+        "episode_minutes",
+        "video_minutes",
+        "podcast_minutes",
+        "chapter_minutes",
+        "workout_minutes",
+        "trip_minutes",
+    ];
+}
+
 /// Which percentage stands on the widget.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Percents {
@@ -25,10 +55,12 @@ pub enum Percents {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
-    /// Count what is left in games. Otherwise in hours and minutes.
-    pub games: bool,
-    pub match_minutes: u32,
-    /// How many minutes before the end to warn when nobody counts games.
+    /// Count what is left in hours and minutes. Otherwise in games or another `activity`.
+    pub in_time: bool,
+    pub activity: Activity,
+    /// Minutes that one game, episode and so on lasts, in the order of `Activity`.
+    pub lengths: [u32; Activity::ALL.len()],
+    /// How many minutes before the end to warn those who count in time.
     pub warn_minutes: u32,
     pub percents: Percents,
     pub second_line: SecondLine,
@@ -48,25 +80,31 @@ impl Settings {
 
     /// What the second line of the widget shows: games only make sense for those who count in them.
     pub fn second(&self) -> SecondLine {
-        if self.second_line == SecondLine::Matches && !self.games { SecondLine::Time } else { self.second_line }
+        if self.second_line == SecondLine::Matches && self.in_time { SecondLine::Time } else { self.second_line }
+    }
+
+    /// Minutes in one game or whatever is chosen.
+    pub fn length(&self) -> u32 {
+        self.lengths[self.activity as usize]
     }
 
     /// With less than this left it is time to charge: one game or the chosen number of minutes.
     pub fn enough_minutes(&self) -> u32 {
-        if self.games { self.match_minutes } else { self.warn_minutes }
+        if self.in_time { self.warn_minutes } else { self.length() }
     }
 
     pub fn change_enough(&mut self, by: i32) {
-        let minutes = if self.games { &mut self.match_minutes } else { &mut self.warn_minutes };
-        *minutes = minutes.saturating_add_signed(by).clamp(*MATCH_RANGE.start(), *MATCH_RANGE.end());
+        let minutes = if self.in_time { &mut self.warn_minutes } else { &mut self.lengths[self.activity as usize] };
+        *minutes = in_range(minutes.saturating_add_signed(by));
     }
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            games: false,
-            match_minutes: 40,
+            in_time: true,
+            activity: Activity::Game,
+            lengths: Activity::MINUTES,
             warn_minutes: 30,
             percents: Percents::One,
             second_line: SecondLine::Matches,
@@ -79,7 +117,10 @@ impl Default for Settings {
     }
 }
 
-pub const MATCH_RANGE: std::ops::RangeInclusive<u32> = 10..=90;
+/// From a short video to a long film.
+fn in_range(minutes: u32) -> u32 {
+    minutes.clamp(5, 180)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Seen {
@@ -195,8 +236,6 @@ impl Store {
         };
         let mut out = String::new();
         for (key, value) in [
-            ("games", s.games as u32),
-            ("match_minutes", s.match_minutes),
             ("warn_minutes", s.warn_minutes),
             ("corner", s.corner as u32),
             ("signal", s.signal as u32),
@@ -205,6 +244,11 @@ impl Store {
         ] {
             let _ = write!(out, "{key}={value}\r\n");
         }
+        for (key, minutes) in Activity::KEYS.iter().zip(s.lengths) {
+            let _ = write!(out, "{key}={minutes}\r\n");
+        }
+        let (count_in, activity) = (if s.in_time { "time" } else { "activity" }, Activity::NAMES[s.activity as usize]);
+        let _ = write!(out, "count_in={count_in}\r\nactivity={activity}\r\n");
         let _ = write!(out, "percents={percents}\r\nsecond_line={line}\r\n");
         if let Some(lang) = s.language {
             let _ = write!(out, "language={}\r\n", lang.tag);
@@ -236,7 +280,7 @@ const CURVES: [&str; 3] = ["left", "right", "whole"];
 
 fn parse(text: &str) -> (Settings, Vec<Memory>) {
     // Before 0.5 there were only games. Whoever has a file from then keeps them.
-    let mut s = Settings { games: text.contains("second_line="), ..Default::default() };
+    let mut s = Settings { in_time: !text.contains("second_line="), ..Default::default() };
     let mut devices: Vec<Memory> = Vec::new();
     for line in text.lines().map(str::trim) {
         if let Some(address) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
@@ -262,18 +306,22 @@ fn parse(text: &str) -> (Settings, Vec<Memory>) {
                     _ => Percents::One,
                 }
             }
-            "match_minutes" | "warn_minutes" => {
-                if let Ok(v) = value.parse::<u32>() {
-                    let minutes = if key == "warn_minutes" { &mut s.warn_minutes } else { &mut s.match_minutes };
-                    *minutes = v.clamp(*MATCH_RANGE.start(), *MATCH_RANGE.end());
-                }
+            "warn_minutes" => s.warn_minutes = value.parse().map_or(s.warn_minutes, in_range),
+            "count_in" => s.in_time = value != "activity",
+            "activity" => {
+                let named = Activity::NAMES.iter().position(|n| *n == value);
+                s.activity = named.map_or(s.activity, |i| Activity::ALL[i]);
             }
-            "games" => s.games = value != "0",
             "corner" => s.corner = value == "1",
             "signal" => s.signal = value != "0",
             "hide_when_away" => s.hide_when_away = value == "1",
             "auto_update" => s.auto_update = value != "0",
             "language" => s.language = Lang::find(value),
+            _ if Activity::KEYS.contains(&key) => {
+                for (minutes, _) in s.lengths.iter_mut().zip(Activity::KEYS).filter(|(_, k)| *k == key) {
+                    *minutes = value.parse().map_or(*minutes, in_range);
+                }
+            }
             _ => {
                 if devices.is_empty() {
                     devices.push(Memory::new(0, Form::Bean));
@@ -342,8 +390,9 @@ mod tests {
     fn survives_round_trip() {
         let mut store = Store::at(PathBuf::new());
         store.settings = Settings {
-            games: true,
-            match_minutes: 35,
+            in_time: false,
+            activity: Activity::Chapter,
+            lengths: [35, 25, 5, 180, 20, 60, 45],
             warn_minutes: 20,
             percents: Percents::Both,
             second_line: SecondLine::Time,
@@ -366,25 +415,30 @@ mod tests {
 
     #[test]
     fn garbage_falls_back_to_defaults() {
-        let text =
-            "match_minutes=9999\nsecond_line=???\nleft=a/b 1/ -5/2\ncase=300\nlast_seen=7\n[xyz]\ncase=5\n\u{0}=";
+        let text = "match_minutes=9999\nactivity=???\nvideo_minutes=-\nsecond_line=???\nleft=a/b 1/ -5/2\ncase=300\nlast_seen=7\n[xyz]\ncase=5\n\u{0}=";
         let (settings, devices) = parse(text);
-        assert_eq!((settings.match_minutes, settings.second_line), (90, SecondLine::Matches));
+        assert_eq!((settings.lengths[0], settings.second_line), (180, SecondLine::Matches));
         assert_eq!(devices, [Memory::new(0, Form::Bean)]);
     }
 
     #[test]
     fn only_old_files_count_in_games_by_themselves() {
-        let games = |text| parse(text).0.games;
+        let games = |text| !parse(text).0.in_time;
         assert!(games("second_line=time\r\nmatch_minutes=40\r\n"));
         assert!(!games(""));
-        assert!(!games("games=0\r\nmatch_minutes=40\r\nsecond_line=matches\r\n"));
+        assert!(!games("match_minutes=40\r\ncount_in=time\r\nsecond_line=matches\r\n"));
         let mut settings = Settings::default();
         assert_eq!((settings.second(), settings.enough_minutes()), (SecondLine::Time, 30));
         settings.change_enough(-100);
-        assert_eq!((settings.warn_minutes, settings.match_minutes), (10, 40));
-        settings.games = true;
+        assert_eq!((settings.warn_minutes, settings.length()), (5, 40));
+        settings.in_time = false;
         assert_eq!((settings.second(), settings.enough_minutes()), (SecondLine::Matches, 40));
+        // Every activity remembers its own length.
+        settings.activity = Activity::Episode;
+        settings.change_enough(5);
+        assert_eq!(settings.enough_minutes(), 30);
+        settings.activity = Activity::Game;
+        assert_eq!(settings.enough_minutes(), 40);
     }
 
     /// The file of the first version lay next to the exe and knew only one pair of headphones.

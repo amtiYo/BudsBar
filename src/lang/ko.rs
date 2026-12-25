@@ -1,4 +1,4 @@
-use super::{Plural, Text};
+use super::{Plural, Text, Words};
 
 pub static TEXT: Text = Text {
     tag: "ko",
@@ -14,14 +14,33 @@ pub static TEXT: Text = Text {
     under_a_minute: "1분 미만",
     about: "약 {n}",
 
-    games: &["{n}판"],
+    activities: [
+        Words { many: "게임", length: "한 판 길이", one: "한 판", count: &["{n}판"], object: &[] },
+        Words { many: "에피소드", length: "한 화 길이", one: "한 화", count: &["{n}화"], object: &[] },
+        Words {
+            many: "영상", length: "영상 길이", one: "영상 한 개", count: &["영상 {n}개"], object: &[]
+        },
+        Words {
+            many: "팟캐스트",
+            length: "팟캐스트 길이",
+            one: "팟캐스트 한 편",
+            count: &["팟캐스트 {n}편"],
+            object: &[],
+        },
+        Words { many: "챕터", length: "챕터 길이", one: "한 챕터", count: &["{n}챕터"], object: &[] },
+        Words {
+            many: "운동", length: "운동 시간", one: "운동 한 번", count: &["운동 {n}번"], object: &[]
+        },
+        Words {
+            many: "이동", length: "이동 시간", one: "이동 한 번", count: &["이동 {n}번"], object: &[]
+        },
+    ],
     charging_short: "충전 중",
     charge_now: "충전 필요",
 
     time_left: "{time} 남음",
-    enough_for_one: "한 판 더 가능",
-    enough: &["{n}판 더 가능"],
-    not_enough: "한 판도 부족해요",
+    enough: "{piece} 더 가능",
+    not_enough: "{piece}도 부족해요",
     charging: "충전 중",
     taken_off: "착용하지 않음",
     in_case: "케이스 안",
@@ -30,10 +49,9 @@ pub static TEXT: Text = Text {
     left_until: "{time} 남음, {clock}까지",
     charge_soon: "{time} 남음, 지금 충전하세요",
     enough_with_time: "{enough}, {time}",
-    charge_while_off: "한 판도 부족해요. 충전할 때예요",
-    already_for_one: "벌써 한 판 가능",
-    already: &["벌써 {n}판 가능"],
-    not_yet: "아직 한 판에는 부족해요",
+    charge_while_off: "{piece}도 부족해요. 충전할 때예요",
+    already: "벌써 {piece} 가능",
+    not_yet: "아직 {piece}에는 부족해요",
     until: "{clock}까지",
     until_about: "{clock}쯤까지",
     charge_by: "지금 충전하세요, {clock}까지",
@@ -79,10 +97,8 @@ pub static TEXT: Text = Text {
     show_one: "한쪽",
     show_both: "양쪽",
     second_line: "퍼센트 아래",
-    show_games: "판 수",
     show_time: "시간",
     show_nothing: "없음",
-    game_length: "한 판 길이",
     position: "위치",
     on_the_left: "왼쪽",
     by_the_clock: "시계 옆",

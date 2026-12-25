@@ -17,6 +17,7 @@ mod tr;
 mod uk;
 mod zh_cn;
 
+use crate::settings::Activity;
 use std::ops::Deref;
 
 /// Order of the list in the settings: English first, then by native name.
@@ -114,6 +115,20 @@ impl Plural {
     }
 }
 
+/// How to talk about one of the things that time can be counted in.
+pub struct Words {
+    /// In a list and on a button: "Games".
+    pub many: &'static str,
+    /// The name of the setting: "Game length".
+    pub length: &'static str,
+    /// The way it goes after "enough for": "one game".
+    pub one: &'static str,
+    /// On its own: "5 games".
+    pub count: Forms,
+    /// After "enough for", where the words differ from `count`. Otherwise empty.
+    pub object: Forms,
+}
+
 type Line = &'static str;
 type Forms = &'static [&'static str];
 
@@ -125,6 +140,8 @@ macro_rules! texts {
             /// The language in its own words.
             pub name: &'static str,
             pub plural: Plural,
+            /// In the order of `Activity`.
+            pub activities: [Words; Activity::ALL.len()],
             $($(#[$doc])* pub $field: $kind,)*
         }
 
@@ -155,16 +172,15 @@ texts! {
     about: Line,
 
     // On the taskbar, under the percentage.
-    games: Forms,
     charging_short: Line,
-    /// Not enough for one game.
+    /// Not enough for one game, episode or whatever time is counted in.
     charge_now: Line,
 
     // Window title.
     /// For those who count in time.
     time_left: Line,
-    enough_for_one: Line,
-    enough: Forms,
+    /// `{piece}` is one or several of `activities`: "one game", "5 games".
+    enough: Line,
     not_enough: Line,
     charging: Line,
     /// Both earbuds are out of the ears.
@@ -178,10 +194,9 @@ texts! {
     /// `{enough}` is one of the titles above.
     enough_with_time: Line,
     charge_while_off: Line,
-    already_for_one: Line,
-    already: Forms,
+    already: Line,
     not_yet: Line,
-    // The same line when nobody counts games.
+    // The same line for those who count in time.
     until: Line,
     /// While the forecast is still rough.
     until_about: Line,
@@ -228,7 +243,7 @@ texts! {
     // Settings.
     settings: Line,
     widget: Line,
-    /// Followed by `show_time` and `show_games`.
+    /// Followed by `show_time` and the chosen one of `activities`.
     count_in: Line,
     /// Followed by a number of minutes.
     warn_at: Line,
@@ -237,10 +252,8 @@ texts! {
     show_one: Line,
     show_both: Line,
     second_line: Line,
-    show_games: Line,
     show_time: Line,
     show_nothing: Line,
-    game_length: Line,
     /// The place of the widget on the taskbar, followed by the next two.
     position: Line,
     on_the_left: Line,
@@ -270,6 +283,18 @@ pub fn fill<const N: usize>(text: &str, values: [(&str, &str); N]) -> String {
 impl Text {
     pub fn count(&self, forms: Forms, n: u32) -> String {
         fill(forms[self.plural.form(n)], [("n", &n.to_string())])
+    }
+
+    pub fn words(&self, activity: Activity) -> &Words {
+        &self.activities[activity as usize]
+    }
+
+    /// Puts "one game" or "5 games" into a sentence. For zero games it talks about one: "not enough for one game".
+    pub fn pieces(&self, text: &str, activity: Activity, n: u32) -> String {
+        let words = self.words(activity);
+        let forms = if words.object.is_empty() { words.count } else { words.object };
+        let piece = if n <= 1 { words.one.into() } else { self.count(forms, n) };
+        self.sentence(fill(text, [("piece", &piece)]))
     }
 
     pub fn percent(&self, n: impl std::fmt::Display) -> String {
@@ -337,8 +362,15 @@ mod tests {
                     assert!(!line.is_empty(), "{}: {field} is empty", lang.tag);
                 }
             }
-            for forms in [lang.games, lang.enough, lang.already] {
-                assert_eq!(forms.len(), lang.plural.forms(), "{}: {forms:?}", lang.tag);
+            for words in &lang.activities {
+                let object = if words.object.is_empty() { words.count } else { words.object };
+                for forms in [words.count, object] {
+                    assert_eq!(forms.len(), lang.plural.forms(), "{}: {forms:?}", lang.tag);
+                    assert!(forms.iter().all(|f| places(f) == ["n"] && f.trim() == *f), "{}: {forms:?}", lang.tag);
+                }
+                for line in [words.many, words.length, words.one] {
+                    assert!(!line.is_empty() && line.trim() == line && places(line).is_empty(), "{}: {line}", lang.tag);
+                }
             }
         }
     }
@@ -359,13 +391,23 @@ mod tests {
     fn words_agree_with_numbers() {
         let say = |tag, numbers: &[u32]| {
             let lang = Lang::find(tag).unwrap();
-            numbers.iter().map(|n| lang.count(lang.games, *n)).collect::<Vec<_>>()
+            numbers.iter().map(|n| lang.count(lang.words(Activity::Game).count, *n)).collect::<Vec<_>>()
         };
         let ru = ["1 игра", "2 игры", "5 игр", "11 игр", "12 игр", "21 игра", "22 игры"];
         assert_eq!(say("ru", &[1, 2, 5, 11, 12, 21, 22]), ru);
         assert_eq!(say("pl", &[1, 2, 5, 12, 21, 22]), ["1 gra", "2 gry", "5 gier", "12 gier", "21 gier", "22 gry"]);
         assert_eq!(say("fr", &[0, 1, 2]), ["0 partie", "1 partie", "2 parties"]);
         assert_eq!(say("en", &[1, 21]), ["1 game", "21 games"]);
+
+        let enough = |tag, activity, n| {
+            let lang = Lang::find(tag).unwrap();
+            lang.pieces(lang.enough, activity, n)
+        };
+        assert_eq!(enough("ru", Activity::Episode, 1), "Хватит на одну серию");
+        assert_eq!(enough("ru", Activity::Chapter, 21), "Хватит на 21 главу");
+        assert_eq!(enough("ru", Activity::Podcast, 3), "Хватит на 3 подкаста");
+        assert_eq!(enough("tr", Activity::Trip, 1), "Bir yolculuğa yeter");
+        assert_eq!(enough("tr", Activity::Trip, 4), "4 yolculuğa yeter");
     }
 
     #[test]

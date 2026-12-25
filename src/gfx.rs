@@ -78,6 +78,10 @@ impl Font {
         Self { family: w!("Segoe Fluent Icons"), size, weight: 400 }
     }
 
+    pub fn scaled(self, by: f32) -> Self {
+        Self { size: self.size * by, ..self }
+    }
+
     pub const fn bold(self) -> Self {
         Self { weight: 600, ..self }
     }

@@ -7,7 +7,7 @@ use budsbar::forecast::Forecast;
 use budsbar::gfx::{Canvas, Color, Gfx};
 use budsbar::lang::Lang;
 use budsbar::models::recognize;
-use budsbar::settings::{Percents, SecondLine, Seen, Settings};
+use budsbar::settings::{Activity, Percents, SecondLine, Seen, Settings};
 use budsbar::status::{Placement, Status, Unit};
 use budsbar::theme::Theme;
 use budsbar::ui::{Bar, Fit, Pointer, Press, Sheet};
@@ -62,7 +62,7 @@ fn main() -> windows::core::Result<()> {
                 ("-bare", false, Percents::Nothing, SecondLine::Time),
             ];
             for (kind, games, percents, second_line) in looks {
-                let settings = Settings { games, percents, second_line, ..Default::default() };
+                let settings = Settings { in_time: !games, percents, second_line, ..Default::default() };
                 let forecast = Forecast::new(model.hours, Default::default());
                 let v = view::build(&view::Input {
                     lang,
@@ -142,7 +142,7 @@ fn main() -> windows::core::Result<()> {
         let toggles = ui::Toggles { signal: 1.0, autostart: 1.0, update: Some(1.0), hide: 0.0 };
         let pointer = Pointer { hover: Some(ui::Action::Longer), focus: Some(ui::Action::Autostart), pressed: false };
         for (name, games) in [("", false), ("-games", true)] {
-            let settings = Settings { games, ..Default::default() };
+            let settings = Settings { in_time: !games, ..Default::default() };
             let mut c = flyout(&gfx, ui::TALLEST)?;
             let page = on(&theme, pointer, ui::TALLEST);
             c.paint(sheet, |c| drop(ui::settings_page(c, page, &settings, toggles, ui::Notes::default())));
@@ -151,6 +151,17 @@ fn main() -> windows::core::Result<()> {
             let page = on(&theme, Pointer::default(), ui::WIDGET_HEIGHT);
             c.paint(sheet, |c| drop(ui::widget_page(c, page, &settings, toggles)));
             save(&c, &dir, &format!("flyout-widget{name}-{suffix}"));
+        }
+        for (name, activity, shown) in
+            [("", Activity::Episode, 1.0), ("-low", Activity::Trip, 1.0), ("-half", Activity::Podcast, 0.5)]
+        {
+            let settings = Settings { in_time: false, activity, ..Default::default() };
+            let mut c = flyout(&gfx, ui::TALLEST)?;
+            let pointer = Pointer { hover: Some(ui::Action::Activity(Activity::Chapter)), ..Default::default() };
+            let (page, notes) =
+                (on(&theme, pointer, ui::TALLEST), ui::Notes { list: (true, shown), ..Default::default() });
+            c.paint(sheet, |c| drop(ui::settings_page(c, page, &settings, toggles, notes)));
+            save(&c, &dir, &format!("flyout-list{name}-{suffix}"));
         }
         let mut c = flyout(&gfx, ui::LANGUAGES_HEIGHT)?;
         let pointer = Pointer { hover: Some(ui::Action::Language(Lang::find("ja"))), ..Default::default() };
@@ -186,7 +197,8 @@ fn main() -> windows::core::Result<()> {
     let mut c = flyout(&gfx, ui::TALLEST)?;
     let toggles = ui::Toggles { signal: 1.0, update: Some(0.0), ..Default::default() };
     let page = on(&theme, Pointer { hover: Some(ui::Action::Longer), ..Default::default() }, ui::TALLEST);
-    let notes = ui::Notes { copied: false, newer: Some("0.5.0") };
+    let notes = ui::Notes { newer: Some("0.5.0"), list: (true, 1.0), ..Default::default() };
+    let settings = Settings { in_time: false, ..Default::default() };
     c.paint(theme.sheet, |c| drop(ui::settings_page(c, page, &settings, toggles, notes)));
     save(&c, &dir, "flyout-settings-contrast");
     Ok(())

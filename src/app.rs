@@ -166,6 +166,8 @@ struct App {
     /// The bars of the chart grow when it opens.
     bars: Tween,
     toggles: [Tween; 4],
+    /// The list of activities over the settings.
+    list: Tween,
     /// What moved in the last frame.
     moving: Moving,
     copied: bool,
@@ -333,6 +335,7 @@ pub fn run(
             size: (0, 0),
             anchor: 0,
             bars: Tween::at(0.0),
+            list: Tween::at(0.0),
             moving: Moving::default(),
             copied: false,
             pointer: Pointer::default(),
@@ -685,6 +688,7 @@ impl App {
         self.toggles[1] = Tween::at(self.autostart as u8 as f32);
         (self.page, self.turn) = (page, Tween::at(1.0));
         self.pointer = Pointer::default();
+        self.list = Tween::at(0.0);
         // It has room for any page, so nothing is allocated while the window grows.
         let size = |v: f32| (v * bar.scale).round() as i32;
         let (w, h) = (size(ui::WIDTH), size(ui::TALLEST));
@@ -769,7 +773,7 @@ impl App {
             Some(News::Available(version)) => Some(version.as_str()),
             _ => None,
         };
-        let notes = ui::Notes { copied: self.copied, newer };
+        let notes = ui::Notes { copied: self.copied, newer, list: (self.list.target() > 0.5, self.list.value()) };
         let name = self.headset.as_ref().map_or("", |h| h.name.as_str());
         let mut hits = Vec::new();
         let theme = if self.backdrop { self.theme } else { self.theme.solid() };
@@ -810,7 +814,7 @@ impl App {
     fn moving(&self) -> Moving {
         Moving {
             window: self.open.running(),
-            page: [self.turn, self.height, self.bars].iter().chain(&self.toggles).any(Tween::running),
+            page: [self.turn, self.height, self.bars, self.list].iter().chain(&self.toggles).any(Tween::running),
             widget: self.widget_hover.running(),
         }
     }
@@ -867,7 +871,12 @@ impl App {
                 startup::set(!self.autostart);
                 self.autostart = startup::enabled();
             }
-            Action::Games(games) => s.games = games,
+            Action::List(open) => return self.show_list(open),
+            Action::Activity(activity) => {
+                s.activity = activity;
+                self.show_list(false);
+            }
+            Action::InTime(in_time) => s.in_time = in_time,
             Action::Percents(percents) => s.percents = percents,
             Action::SecondLine(line) => s.second_line = line,
             Action::Corner(corner) => s.corner = corner,
@@ -923,6 +932,14 @@ impl App {
         })
     }
 
+    fn show_list(&mut self, open: bool) {
+        self.list.go(open as u8 as f32, PAGE_MS);
+        let chosen = Action::Activity(self.store.settings.activity);
+        self.pointer.focus = self.pointer.focus.map(|_| if open { chosen } else { Action::List(true) });
+        self.pointer.hover = None;
+        self.paint_flyout();
+    }
+
     fn turn_page(&mut self, page: Page) {
         let back = page.depth() < self.page.depth();
         // With the keyboard the focus goes to the first button of a new page, and on the way back to where it came from.
@@ -975,18 +992,21 @@ impl App {
 
     fn key(&mut self, key: VIRTUAL_KEY) {
         match key {
+            VK_ESCAPE if self.list.target() > 0.5 => self.show_list(false),
             VK_ESCAPE if self.page != Page::Main => self.turn_page(self.page.parent()),
             VK_ESCAPE => self.close_flyout(),
             VK_TAB | VK_DOWN | VK_UP | VK_RIGHT | VK_LEFT if !self.hits.is_empty() => {
                 let shift = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
-                let count = self.hits.len();
-                let current = self.hits.iter().position(|h| Some(h.action) == self.pointer.focus);
+                // The room around an open list only closes it.
+                let places: Vec<_> = self.hits.iter().map(|h| h.action).filter(|a| *a != Action::List(false)).collect();
+                let count = places.len();
+                let current = places.iter().position(|a| Some(*a) == self.pointer.focus);
                 let next = match (current, matches!(key, VK_UP | VK_LEFT) || key == VK_TAB && shift) {
                     (None, _) => 0,
                     (Some(i), false) => (i + 1) % count,
                     (Some(i), true) => (i + count - 1) % count,
                 };
-                self.pointer.focus = Some(self.hits[next].action);
+                self.pointer.focus = Some(places[next]);
                 self.paint_flyout();
             }
             VK_RETURN | VK_SPACE => {

@@ -246,24 +246,24 @@ pub fn build(input: &Input) -> View {
             SecondLine::Nothing => None,
             _ if doing == Doing::Charging => Some(lang.charging_short.into()),
             SecondLine::Matches if matches == 0 => Some(lang.charge_now.into()),
-            SecondLine::Matches => Some(lang.count(lang.games, matches)),
+            SecondLine::Matches => Some(lang.count(lang.words(settings.activity).count, matches)),
             SecondLine::Time => Some(lang.duration_short(estimate.minutes)),
         },
         title: match doing {
             Doing::Charging => lang.charging.into(),
             Doing::Off => lang.taken_off.into(),
             Doing::InCase => lang.in_case.into(),
-            Doing::Playing if settings.games => enough(matches, lang),
-            Doing::Playing => fill(lang.time_left, [("time", &lang.duration(estimate.minutes))]),
+            Doing::Playing if settings.in_time => fill(lang.time_left, [("time", &lang.duration(estimate.minutes))]),
+            Doing::Playing => enough(matches, input),
         },
-        detail: lang.sentence(match settings.games {
-            true => detail(&estimate, matches, doing, input),
-            false => detail_in_time(&estimate, matches, doing, input),
+        detail: lang.sentence(match settings.in_time {
+            true => detail_in_time(&estimate, matches, doing, input),
+            false => detail(&estimate, matches, doing, input),
         }),
         gauge: Some(Gauge::new(
             estimate.minutes,
             input.forecast.full_minutes(estimate.side),
-            if settings.games { settings.match_minutes as f32 } else { 60.0 },
+            if settings.in_time { 60.0 } else { settings.length() as f32 },
         )),
         parts: parts(status, input),
         footer: fill(drain, [("rate", &about(rate(estimate.rate, lang), &estimate, lang))]),
@@ -327,12 +327,9 @@ fn waiting(input: &Input) -> View {
     }
 }
 
-fn enough(matches: u32, lang: Lang) -> String {
-    match matches {
-        0 => lang.not_enough.into(),
-        1 => lang.enough_for_one.into(),
-        n => lang.count(lang.enough, n),
-    }
+fn enough(matches: u32, input: &Input) -> String {
+    let text = if matches == 0 { input.lang.not_enough } else { input.lang.enough };
+    input.lang.pieces(text, input.settings.activity, matches)
 }
 
 /// While the forecast is rough, every number derived from it says so.
@@ -344,14 +341,16 @@ fn detail(e: &Estimate, matches: u32, doing: Doing, input: &Input) -> String {
     let lang = input.lang;
     let exact = lang.duration(e.minutes);
     let time = about(exact.clone(), e, lang);
+    let say = |text| lang.pieces(text, input.settings.activity, matches);
     match (doing, matches) {
-        (Doing::Charging, 0) => lang.not_yet.into(),
-        (Doing::Charging, 1) => lang.already_for_one.into(),
-        (Doing::Charging, n) => lang.count(lang.already, n),
-        (Doing::Off, 0) => lang.charge_while_off.into(),
-        (Doing::InCase, 0) => lang.not_enough.into(),
+        (Doing::Charging, 0) => say(lang.not_yet),
+        (Doing::Charging, _) => say(lang.already),
+        (Doing::Off, 0) => say(lang.charge_while_off),
+        (Doing::InCase, 0) => say(lang.not_enough),
         // When they run out depends on when they are put on again: a time of day would be a lie here.
-        (Doing::Off | Doing::InCase, n) => fill(lang.enough_with_time, [("enough", &enough(n, lang)), ("time", &time)]),
+        (Doing::Off | Doing::InCase, _) => {
+            fill(lang.enough_with_time, [("enough", &say(lang.enough)), ("time", &time)])
+        }
         (Doing::Playing, 0) => fill(lang.charge_soon, [("time", &exact)]),
         // Over-ear headphones last a day and longer, a time of day would only confuse.
         (Doing::Playing, _) if e.minutes >= 12.0 * 60.0 => fill(lang.left, [("time", &time)]),
@@ -359,7 +358,7 @@ fn detail(e: &Estimate, matches: u32, doing: Doing, input: &Input) -> String {
     }
 }
 
-/// The same for those who don't count in games. The title of playing headphones already tells the time.
+/// The same for those who count in time. The title of playing headphones already tells the time.
 fn detail_in_time(e: &Estimate, matches: u32, doing: Doing, input: &Input) -> String {
     let lang = input.lang;
     let exact = lang.duration(e.minutes);
@@ -444,7 +443,7 @@ mod tests {
     }
 
     fn show_in(lang: Lang, status: &Status, forecast: &Forecast, looks: Looks) -> View {
-        show_with(lang, status, forecast, looks, &Settings { games: true, ..Default::default() })
+        show_with(lang, status, forecast, looks, &Settings { in_time: false, ..Default::default() })
     }
 
     fn show_with(lang: Lang, status: &Status, forecast: &Forecast, looks: Looks, settings: &Settings) -> View {
@@ -599,7 +598,7 @@ mod tests {
         low.placement = Placement::InCase;
         low.charging = true;
         let v = view(low, low);
-        assert_eq!((v.level, v.detail.as_str()), (Level::Charging, "Not enough for a game yet"));
+        assert_eq!((v.level, v.detail.as_str()), (Level::Charging, "Not enough for one game yet"));
         assert_eq!(v.parts[0].caption, "Charging");
     }
 
@@ -618,7 +617,7 @@ mod tests {
         // Low charge: a good time to charge them, but there is nobody to beep at.
         let v = view(out(10), out(30));
         assert_eq!((v.level, v.second.as_deref()), (Level::Low, Some("charge now")));
-        assert_eq!(v.detail, "Not enough for a game, time to charge");
+        assert_eq!(v.detail, "Not enough for one game, time to charge");
         assert!(!Alarm::default().check(&v));
         // One is in the ear: playing as usual.
         let v = view(bud(61), out(20));
@@ -642,7 +641,7 @@ mod tests {
     #[test]
     fn end_time_stands_still_while_minutes_go() {
         let forecast = Forecast::default();
-        let settings = Settings { games: true, ..Default::default() };
+        let settings = Settings { in_time: false, ..Default::default() };
         let status = Status::pair(bud(50), bud(50), None);
         let detail = |minutes, clock| {
             let estimate = Estimate { percent: 50, minutes, rate: 25.0, trusted: true, side: 0 };

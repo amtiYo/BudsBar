@@ -81,7 +81,7 @@ fn main() -> windows::core::Result<()> {
     };
     widget("home-bar", &home, &dark, TASKBAR, Fit::Full, WINDOW)?;
     let both = Settings { percents: Percents::Both, ..Default::default() };
-    let games = Settings { games: true, ..Default::default() };
+    let games = Settings { in_time: false, ..Default::default() };
     let states = [
         ("full", pair(98, 97, worn), &time),
         ("both", pair(66, 64, worn), &both),

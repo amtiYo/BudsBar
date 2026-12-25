@@ -136,7 +136,7 @@ impl Set {
         const S: f32 = 1.7;
         const GAP: usize = 34;
         let settings = Settings::default();
-        let games = Settings { games: true, ..Default::default() };
+        let games = Settings { in_time: false, ..Default::default() };
         let view = self.view(MINE, pair(80, 78, Placement::Worn), &games);
         let on = Toggles { signal: 1.0, autostart: 1.0, update: Some(1.0), hide: 0.0 };
         let usage = view.usage.as_ref().unwrap();
@@ -155,7 +155,7 @@ impl Set {
         const S: f32 = 2.5;
         let time = Settings::default();
         let both = Settings { percents: Percents::Both, ..Default::default() };
-        let games = Settings { games: true, ..Default::default() };
+        let games = Settings { in_time: false, ..Default::default() };
         let states = [
             self.view(MINE, pair(98, 97, Placement::Worn), &time),
             self.view("AirPods Pro", pair(60, 70, Placement::Worn), &both),

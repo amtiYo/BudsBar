@@ -1,4 +1,4 @@
-use super::{Plural, Text};
+use super::{Plural, Text, Words};
 
 pub static TEXT: Text = Text {
     tag: "zh-CN",
@@ -14,14 +14,21 @@ pub static TEXT: Text = Text {
     under_a_minute: "不到1分钟",
     about: "约{n}",
 
-    games: &["{n}局"],
+    activities: [
+        Words { many: "游戏", length: "一局时长", one: "一局", count: &["{n}局"], object: &[] },
+        Words { many: "剧集", length: "一集时长", one: "一集", count: &["{n}集"], object: &[] },
+        Words { many: "视频", length: "视频时长", one: "一个视频", count: &["{n}个视频"], object: &[] },
+        Words { many: "播客", length: "播客时长", one: "一期播客", count: &["{n}期播客"], object: &[] },
+        Words { many: "章节", length: "一章时长", one: "一章", count: &["{n}章"], object: &[] },
+        Words { many: "运动", length: "运动时长", one: "一次运动", count: &["{n}次运动"], object: &[] },
+        Words { many: "出行", length: "出行时长", one: "一次出行", count: &["{n}次出行"], object: &[] },
+    ],
     charging_short: "充电中",
     charge_now: "该充电了",
 
     time_left: "还剩{time}",
-    enough_for_one: "还能玩一局",
-    enough: &["还能玩{n}局"],
-    not_enough: "不够玩一局",
+    enough: "还够{piece}",
+    not_enough: "不够{piece}",
     charging: "正在充电",
     taken_off: "耳机已摘下",
     in_case: "耳机在充电盒里",
@@ -30,10 +37,9 @@ pub static TEXT: Text = Text {
     left_until: "还剩{time}，到{clock}",
     charge_soon: "还剩{time}，最好现在充电",
     enough_with_time: "{enough}，{time}",
-    charge_while_off: "不够玩一局，该充电了",
-    already_for_one: "已经够玩一局",
-    already: &["已经够玩{n}局"],
-    not_yet: "还不够玩一局",
+    charge_while_off: "不够{piece}，该充电了",
+    already: "已经够{piece}",
+    not_yet: "还不够{piece}",
     until: "可用到{clock}",
     until_about: "大约可用到{clock}",
     charge_by: "最好现在充电，可用到{clock}",
@@ -79,10 +85,8 @@ pub static TEXT: Text = Text {
     show_one: "单个",
     show_both: "两个",
     second_line: "百分比下方",
-    show_games: "局数",
     show_time: "时间",
     show_nothing: "无",
-    game_length: "一局时长",
     position: "位置",
     on_the_left: "左侧",
     by_the_clock: "时钟旁",

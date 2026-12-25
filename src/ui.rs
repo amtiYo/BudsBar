@@ -5,7 +5,7 @@ use crate::gfx::{Align, Canvas, Color, Font, Gfx, Rect};
 use crate::icons::{self, Fill};
 use crate::lang::{Lang, fill};
 use crate::models::Form;
-use crate::settings::{Percents, SecondLine, Settings};
+use crate::settings::{Activity, Percents, SecondLine, Settings};
 use crate::theme::Theme;
 use crate::update;
 use crate::view::{Gauge, Kind, Level, Part, Usage, View};
@@ -176,6 +176,7 @@ pub const fn settings_height(updates: bool) -> f32 {
     rows(if updates { 6 } else { 5 }) + FOOTER
 }
 
+const TITLE: Font = Font::display(26.0);
 const BODY: Font = Font::text(14.0);
 const CAPTION: Font = Font::small(12.0);
 const GLYPH: Font = Font::icon(16.0);
@@ -184,6 +185,7 @@ mod glyph {
     pub const SETTINGS: &str = "\u{E713}";
     pub const BACK: &str = "\u{E72B}";
     pub const NEXT: &str = "\u{E76C}";
+    pub const DOWN: &str = "\u{E70D}";
     pub const MINUS: &str = "\u{E738}";
     pub const PLUS: &str = "\u{E710}";
     pub const VOLUME: &str = "\u{E767}";
@@ -200,8 +202,12 @@ pub enum Action {
     Back,
     /// A bar of the chart: shows its own numbers under the mouse.
     Band(usize),
-    /// Count in games or in time.
-    Games(bool),
+    /// Count in time or in games.
+    InTime(bool),
+    /// Opens and closes the list of activities.
+    List(bool),
+    /// Games or something else to count in.
+    Activity(Activity),
     Percents(Percents),
     SecondLine(SecondLine),
     /// The widget at the far end of the taskbar or by the clock.
@@ -334,12 +340,70 @@ impl<'a> Page<'a> {
         self.height - FOOTER / 2.0
     }
 
+    /// The name of a setting that opens a list.
+    fn choice(&mut self, text: &str, y: f32, action: Action) {
+        let width = self.c.measure(text, BODY).ceil();
+        self.button(Rect::new(MARGIN - 10.0, y - 16.0, width + 34.0, 32.0), action);
+        self.label(text, y);
+        self.c.text(glyph::DOWN, Font::icon(10.0), MARGIN + width + 12.0, y + 1.0, Align::Center, self.t.muted);
+    }
+
+    /// A list over the page. It slides out of the row at `y`, and the chosen line stands right on that row,
+    /// as in the lists of Windows. While it is open, nothing else on the page can be pressed.
+    fn list(&mut self, y: f32, names: &[(&str, Action)], chosen: usize, (open, shown): (bool, f32)) {
+        const LINE: f32 = 30.0;
+        const PAD: f32 = 4.0;
+        const EDGE: f32 = 8.0;
+        let t = *self.t;
+        let width = names.iter().map(|n| self.c.measure(n.0, BODY)).fold(0.0, f32::max).ceil() + 44.0;
+        let height = names.len() as f32 * LINE + 2.0 * PAD;
+        let top = (y - PAD - LINE * (chosen as f32 + 0.5)).min(self.height - EDGE - height).max(EDGE);
+        let start = y - LINE / 2.0;
+        let (from, to) = (start + (top - start) * shown, start + LINE + (top + height - start - LINE) * shown);
+        let sheet = Rect::new(MARGIN - 14.0, from, width, to - from);
+        if open {
+            self.hits.clear();
+            self.hits.push(Hit { rect: Rect::new(0.0, 0.0, WIDTH, self.height), action: Action::List(false) });
+        }
+        let opacity = self.c.opacity;
+        self.c.opacity = opacity * (shown * 3.0).min(1.0);
+        for (grow, shade) in [(6.0, 0.03), (4.0, 0.04), (2.0, 0.06)] {
+            let shadow = sheet.inflate(grow);
+            self.c.fill(Rect { y: shadow.y + 3.0, ..shadow }, 8.0 + grow, Color::hex(0, shade));
+        }
+        self.c.fill(sheet, 8.0, t.popup());
+        self.c.stroke(sheet, 8.0, 1.0, t.line);
+        for (i, &(name, action)) in names.iter().enumerate() {
+            let line = Rect::new(sheet.x + PAD, top + PAD + i as f32 * LINE, width - 2.0 * PAD, LINE);
+            // Text can't be cut, so a line shows up only when the list has almost reached its end.
+            let reached = (to - line.y - LINE).min(line.y - from) / 6.0 + 1.0;
+            self.c.opacity = opacity * reached.clamp(0.0, 1.0).min(shown * 3.0);
+            let rect = Rect { y: line.y + 1.0, h: LINE - 2.0, ..line };
+            if i == chosen {
+                self.c.fill(rect, 4.0, if t.dark { t.hover } else { t.text.fade(0.05) });
+                self.c.fill(Rect::new(rect.x, line.y + 8.0, 3.0, LINE - 16.0), 1.5, t.accent);
+            }
+            if open {
+                self.button(rect, action);
+            }
+            self.c.text(name, BODY, rect.x + 12.0, line.y + LINE / 2.0, Align::Left, t.text);
+        }
+        self.c.opacity = opacity;
+    }
+
     /// A row that leads to another page.
     fn link(&mut self, text: &str, y: f32, action: Action) {
         self.button(Rect::new(MARGIN - 10.0, y - 17.0, RIGHT - MARGIN + 20.0, 34.0), action);
         self.label(text, y);
         self.c.text(glyph::NEXT, Font::icon(12.0), RIGHT - 6.0, y, Align::Center, self.t.muted);
     }
+}
+
+/// Some languages need a long sentence for a workout: it is set a bit smaller, to stand in one line.
+fn fitted(gfx: &Gfx, text: &str, font: Font) -> Font {
+    let room = RIGHT - MARGIN;
+    let width = gfx.width(text, font);
+    if width > room { font.scaled(room / width) } else { font }
 }
 
 pub fn main_page(c: &mut Canvas, sheet: Sheet, v: &View, name: &str) -> Vec<Hit> {
@@ -360,8 +424,10 @@ pub fn main_page(c: &mut Canvas, sheet: Sheet, v: &View, name: &str) -> Vec<Hit>
     };
 
     p.c.text(name, CAPTION, MARGIN, 25.0, Align::Left, t.muted);
-    p.c.text(&v.title, Font::display(26.0), MARGIN, 53.0, Align::Left, t.text);
-    p.c.text(&v.detail, BODY, MARGIN, 83.0, Align::Left, t.muted);
+    let gfx = p.c.gfx();
+    let (title, detail) = (fitted(gfx, &v.title, TITLE), fitted(gfx, &v.detail, BODY));
+    p.c.text(&v.title, title, MARGIN, 53.0, Align::Left, t.text);
+    p.c.text(&v.detail, detail, MARGIN, 83.0, Align::Left, t.muted);
     // Not the accent color: for some it is orange or red and would look like a warning.
     let color = t.level_fill(v.level, t.good_fill);
     gauge(p.c, t, Rect::new(MARGIN, 107.0, RIGHT - MARGIN, 8.0), pieces, color);
@@ -523,6 +589,8 @@ pub struct Notes<'a> {
     pub copied: bool,
     /// A newer version that could not be installed by itself.
     pub newer: Option<&'a str>,
+    /// The list of activities is open, and how far it has slid out.
+    pub list: (bool, f32),
 }
 
 pub fn settings_page(c: &mut Canvas, sheet: Sheet, s: &Settings, on: Toggles, notes: Notes) -> Vec<Hit> {
@@ -539,15 +607,24 @@ pub fn settings_page(c: &mut Canvas, sheet: Sheet, s: &Settings, on: Toggles, no
     p.c.text(&version, CAPTION, x, 29.0, Align::Left, ink);
     p.icon_button(glyph::LANGUAGE, (RIGHT - 9.0, 28.0), Action::OpenLanguages);
 
+    let words = lang.words(s.activity);
     let mut y = FIRST;
     p.link(lang.widget, y, Action::OpenWidget);
 
     y += STEP;
     p.label(lang.count_in, y);
-    p.segments(y, &[(lang.show_time, Action::Games(false), !s.games), (lang.show_games, Action::Games(true), s.games)]);
+    p.segments(
+        y,
+        &[(lang.show_time, Action::InTime(true), s.in_time), (words.many, Action::InTime(false), !s.in_time)],
+    );
 
     y += STEP;
-    p.label(if s.games { lang.game_length } else { lang.warn_at }, y);
+    let row = y;
+    if s.in_time {
+        p.label(lang.warn_at, y)
+    } else {
+        p.choice(words.length, y, Action::List(true))
+    };
     p.icon_button(glyph::MINUS, (RIGHT - 114.0, y), Action::Shorter);
     let minutes = fill(lang.minutes, [("m", &s.enough_minutes().to_string())]);
     p.c.text(&minutes, BODY, RIGHT - 65.0, y, Align::Center, t.text);
@@ -583,6 +660,10 @@ pub fn settings_page(c: &mut Canvas, sheet: Sheet, s: &Settings, on: Toggles, no
         report_width,
         Action::CopyReport,
     );
+    if notes.list.1 > 0.0 {
+        let names = Activity::ALL.map(|a| (lang.words(a).many, Action::Activity(a)));
+        p.list(row, &names, s.activity as usize, notes.list);
+    }
     p.hits
 }
 
@@ -608,12 +689,12 @@ pub fn widget_page(c: &mut Canvas, sheet: Sheet, s: &Settings, on: Toggles) -> V
     p.label(lang.second_line, y);
     let option = |name, line| (name, Action::SecondLine(line), s.second() == line);
     let options = [
-        option(lang.show_games, SecondLine::Matches),
+        option(lang.words(s.activity).many, SecondLine::Matches),
         option(lang.show_time, SecondLine::Time),
         option(lang.show_nothing, SecondLine::Nothing),
     ];
-    // Nobody counts games: there is nothing to say about them.
-    p.segments(y, if s.games { &options } else { &options[1..] });
+    // Whoever counts in time has no games to show.
+    p.segments(y, if s.in_time { &options[1..] } else { &options });
 
     y += STEP;
     p.label(lang.position, y);
@@ -673,24 +754,22 @@ mod tests {
                     wide.push(format!("{} {width:.0} > {room:.0}: {text}", lang.tag));
                 }
             };
-            let title = Font::display(26.0);
+            // What `fitted` may still do with them.
+            let (long_title, long) = (whole * 26.0 / 20.0, whole * 14.0 / 12.5);
             let time = lang.duration(9.0 * 60.0 + 59.0);
             let about = fill(lang.about, [("n", &time)]);
             let rate = fill(lang.about, [("n", &lang.percent(format!("8{}8", lang.decimal)))]);
-            for text in [lang.enough_for_one, lang.not_enough, lang.charging, lang.taken_off, lang.in_case] {
-                check(text, title, whole);
+            for text in [lang.charging, lang.taken_off, lang.in_case] {
+                check(text, TITLE, whole);
             }
-            check(&lang.count(lang.enough, 48), title, whole);
-            check(&fill(lang.time_left, [("time", &time)]), title, whole);
+            check(&fill(lang.time_left, [("time", &time)]), TITLE, whole);
             for text in [lang.connecting, lang.unknown, lang.away] {
                 check(text, Font::display(20.0), whole);
             }
             let detail = [
                 fill(lang.left_until, [("time", &about), ("clock", "10:08 PM")]),
                 fill(lang.charge_soon, [("time", &lang.duration(59.0))]),
-                fill(lang.enough_with_time, [("enough", &lang.count(lang.enough, 28)), ("time", &about)]),
                 fill(lang.last_seen, [("percent", &lang.percent(88)), ("ago", &lang.ago(59.0 * 60.0))]),
-                lang.count(lang.already, 48),
                 fill(lang.already_time, [("time", &about)]),
                 fill(lang.full_charge, [("time", &about)]),
                 fill(lang.until, [("clock", "10:08 PM")]),
@@ -698,9 +777,7 @@ mod tests {
                 fill(lang.charge_by, [("clock", "10:08 PM")]),
             ];
             detail.iter().for_each(|text| check(text, BODY, whole));
-            for text in [lang.charge_while_off, lang.already_for_one, lang.not_yet, lang.connecting_hint] {
-                check(text, BODY, whole);
-            }
+            check(lang.connecting_hint, BODY, whole);
             [lang.unknown_hint, lang.away_hint].iter().for_each(|text| check(text, BODY, whole));
 
             // Two buttons stand to the right of the drain.
@@ -725,18 +802,33 @@ mod tests {
             check(lang.usage_title, header, whole - 34.0);
             [lang.settings, lang.language].iter().for_each(|text| check(text, header, whole - 70.0));
             for (label, options) in [
-                (lang.count_in, &[lang.show_time, lang.show_games][..]),
-                (lang.percents, &[lang.show_one, lang.show_both, lang.show_nothing]),
-                (lang.second_line, &[lang.show_games, lang.show_time, lang.show_nothing]),
+                (lang.percents, &[lang.show_one, lang.show_both, lang.show_nothing][..]),
                 (lang.position, &[lang.on_the_left, lang.by_the_clock]),
             ] {
                 let segments: f32 = options.iter().map(|o| gfx.width(o, BODY).ceil() + 22.0).sum();
                 check(label, BODY, whole - segments - 12.0);
             }
+            for activity in Activity::ALL {
+                let words = lang.words(activity);
+                for (text, count) in [(lang.enough, 1), (lang.enough, 8), (lang.not_enough, 0)] {
+                    check(&lang.pieces(text, activity, count), TITLE, long_title);
+                }
+                let detail = [(lang.charge_while_off, 0), (lang.not_yet, 0), (lang.already, 1), (lang.already, 28)];
+                detail.iter().for_each(|(text, count)| check(&lang.pieces(text, activity, *count), BODY, long));
+                let enough = lang.pieces(lang.enough, activity, 8);
+                check(&fill(lang.enough_with_time, [("enough", &enough), ("time", &about)]), BODY, long);
+                check(words.length, BODY, whole - 158.0);
+                for (label, options) in [
+                    (lang.count_in, &[lang.show_time, words.many][..]),
+                    (lang.second_line, &[words.many, lang.show_time, lang.show_nothing]),
+                ] {
+                    let segments: f32 = options.iter().map(|o| gfx.width(o, BODY).ceil() + 22.0).sum();
+                    check(label, BODY, whole - segments - 12.0);
+                }
+            }
             check(lang.widget, header, whole - 34.0);
-            check(lang.game_length, BODY, whole - 140.0);
             check(lang.warn_at, BODY, whole - 140.0);
-            check(&fill(lang.minutes, [("m", "88")]), BODY, 62.0);
+            check(&fill(lang.minutes, [("m", "180")]), BODY, 62.0);
             check(lang.low_sound, BODY, whole - 88.0);
             [lang.autostart, lang.auto_update, lang.hide_when_away]
                 .iter()

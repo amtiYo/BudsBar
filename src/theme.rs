@@ -79,6 +79,12 @@ impl Theme {
         Self { sheet, ..self }
     }
 
+    /// A list over the page. In the dark a shadow is not seen, so the list has to be lighter than the page.
+    /// High contrast has only its own colors, and there an opaque line is enough.
+    pub fn popup(self) -> Color {
+        if self.dark && self.line.3 < 1.0 { Color::hex(0x373737, 1.0) } else { self.solid().sheet }
+    }
+
     pub fn new(dark: bool, accent: Option<[u8; 32]>) -> Self {
         // The Windows palette has eight shades, from light to dark, 4 bytes each.
         let shade = |i: usize, fallback: u32| {

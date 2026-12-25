@@ -1,4 +1,4 @@
-use super::{Plural, Text};
+use super::{Plural, Text, Words};
 
 pub static TEXT: Text = Text {
     tag: "ja",
@@ -14,14 +14,23 @@ pub static TEXT: Text = Text {
     under_a_minute: "1分未満",
     about: "約{n}",
 
-    games: &["{n}試合"],
+    activities: [
+        Words { many: "試合", length: "1試合の長さ", one: "1試合", count: &["{n}試合"], object: &[] },
+        Words { many: "エピソード", length: "1話の長さ", one: "1話", count: &["{n}話"], object: &[] },
+        Words { many: "動画", length: "動画の長さ", one: "動画1本", count: &["動画{n}本"], object: &[] },
+        Words {
+            many: "ポッドキャスト", length: "番組の長さ", one: "番組1本", count: &["番組{n}本"], object: &[]
+        },
+        Words { many: "本の章", length: "1章の長さ", one: "1章", count: &["{n}章"], object: &[] },
+        Words { many: "運動", length: "運動の長さ", one: "運動1回", count: &["運動{n}回"], object: &[] },
+        Words { many: "移動", length: "移動の長さ", one: "移動1回", count: &["移動{n}回"], object: &[] },
+    ],
     charging_short: "充電中",
     charge_now: "要充電",
 
     time_left: "残り{time}",
-    enough_for_one: "あと1試合できます",
-    enough: &["あと{n}試合できます"],
-    not_enough: "1試合もちません",
+    enough: "あと{piece}もちます",
+    not_enough: "{piece}もちません",
     charging: "充電中",
     taken_off: "外しています",
     in_case: "ケースの中",
@@ -30,10 +39,9 @@ pub static TEXT: Text = Text {
     left_until: "残り{time}、{clock}まで",
     charge_soon: "残り{time}、今のうちに充電を",
     enough_with_time: "{enough}（{time}）",
-    charge_while_off: "1試合もちません。充電しましょう",
-    already_for_one: "もう1試合できます",
-    already: &["もう{n}試合できます"],
-    not_yet: "まだ1試合分ありません",
+    charge_while_off: "{piece}もちません。充電しましょう",
+    already: "もう{piece}もちます",
+    not_yet: "まだ{piece}もちません",
     until: "{clock}まで",
     until_about: "{clock}ごろまで",
     charge_by: "今のうちに充電を、{clock}まで",
@@ -79,10 +87,8 @@ pub static TEXT: Text = Text {
     show_one: "片方",
     show_both: "両方",
     second_line: "残量の下に表示",
-    show_games: "試合",
     show_time: "時間",
     show_nothing: "なし",
-    game_length: "1試合の長さ",
     position: "位置",
     on_the_left: "左側",
     by_the_clock: "時計の横",
