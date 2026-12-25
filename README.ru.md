@@ -2,7 +2,13 @@
 
 <h1 align="center">BudsBar</h1>
 
-<p align="center">Заряд наушников на панели задач Windows 11: проценты, время и на сколько игр его хватит.</p>
+<p align="center">Заряд наушников на панели задач Windows 11: проценты и сколько осталось времени.</p>
+
+<p align="center">
+  <a href="https://github.com/megatocha/BudsBar/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/v/release/megatocha/BudsBar?label=%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F&style=for-the-badge&color=268043&labelColor=262b33&logo=github&logoColor=white"><img src="https://img.shields.io/github/v/release/megatocha/BudsBar?label=%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F&style=for-the-badge&color=268043&labelColor=e6e9ed&logo=github&logoColor=1f2328" height="28" alt="Последняя версия"></picture></a>
+  <a href="https://github.com/megatocha/BudsBar/actions/workflows/ci.yml"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/actions/workflow/status/megatocha/BudsBar/ci.yml?branch=main&label=%D1%82%D0%B5%D1%81%D1%82%D1%8B&style=for-the-badge&color=268043&labelColor=262b33&logo=githubactions&logoColor=white"><img src="https://img.shields.io/github/actions/workflow/status/megatocha/BudsBar/ci.yml?branch=main&label=%D1%82%D0%B5%D1%81%D1%82%D1%8B&style=for-the-badge&color=268043&labelColor=e6e9ed&logo=githubactions&logoColor=1f2328" height="28" alt="Тесты"></picture></a>
+  <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-MIT-268043?style=for-the-badge&color=268043&labelColor=262b33&logo=opensourceinitiative&logoColor=white"><img src="https://img.shields.io/badge/%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-MIT-268043?style=for-the-badge&color=268043&labelColor=e6e9ed&logo=opensourceinitiative&logoColor=1f2328" height="28" alt="Лицензия MIT"></picture></a>
+</p>
 
 <p align="center">
   <picture>
@@ -16,7 +22,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/ru/hero-dark.png">
-    <img src="docs/images/ru/hero-light.png" width="660" alt="Виджет на панели задач и окно над ним: 80%, хватит на 6 игр">
+    <img src="docs/images/ru/hero-light.png" width="495" alt="Виджет на панели задач и окно над ним: 78%, осталось 4 ч 16 мин">
   </picture>
 </p>
 
@@ -38,20 +44,22 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/ru/states-dark.png">
-    <img src="docs/images/ru/states-light.png" alt="Шесть состояний виджета: полный заряд, оставшееся время, полноразмерные наушники, последняя игра, пора заряжать, зарядка">
+    <img src="docs/images/ru/states-light.png" alt="Шесть видов виджета: оставшееся время, оба наушника, полноразмерные, игры, низкий заряд, зарядка">
   </picture>
 </p>
 
-- Виджет стоит на панели задач рядом с часами. Левый клик открывает окно, правый сразу ведёт в настройки.
-- В окне видно оставшееся время, заряд обоих наушников и кейса и шкалу, где каждый кусок означает одну игру. Длину игры задаёшь сам.
-- Когда заряда не хватает и на одну игру, виджет краснеет и один раз звучит тихий сигнал. Поверх игры на весь экран ничего не появляется.
+- Виджет стоит на панели задач, у часов или слева. Левый клик открывает окно, правый сразу ведёт в настройки.
+- В окне видно оставшееся время, заряд обоих наушников и кейса и шкалу, где каждый кусок означает час.
+- Вместо времени можно считать игры, серии, видео, подкасты, главы, тренировки или поездки. Сколько длится одна, задаёшь сам.
+- Виджет показывает заряд одного наушника или обоих, вторую строку можно убрать.
+- За полчаса до конца, или когда выберешь, виджет краснеет и звучит короткий сигнал. Поверх игры на весь экран ничего не появляется.
 - График показывает, сколько минут держится каждый десяток процентов у левого и правого наушника. Старая батарея теряет последние проценты в несколько раз быстрее, и здесь это видно.
 - 13 языков, светлая, тёмная и контрастная темы, любой масштаб, панель задач у любого края экрана.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/ru/windows-dark.png">
-    <img src="docs/images/ru/windows-light.png" alt="График расхода, окно с одной оставшейся игрой, настройки">
+    <img src="docs/images/ru/windows-light.png" alt="График расхода, настройки и окно, которое считает серии">
   </picture>
 </p>
 
@@ -74,11 +82,18 @@
 2. Запусти. Виджет появится, когда подключатся наушники.
 3. Чтобы программа запускалась сама, включи в настройках «Запускать вместе с Windows».
 
-У exe нет цифровой подписи, поэтому Windows может показать «Система Windows защитила ваш компьютер». Тогда нажми «Подробнее» и «Выполнить в любом случае». У каждого выпуска указан SHA-256, с ним можно сверить файл:
+### Безопасно ли это
 
-    Get-FileHash BudsBar.exe
+У exe нет цифровой подписи, поэтому Windows может показать «Система Windows защитила ваш компьютер»: нажми «Подробнее» и «Выполнить в любом случае». Верить мне на слово не нужно, всё можно проверить:
 
-Или через [Scoop](https://scoop.sh), тогда обновляет тоже он:
+- Каждый выпуск собирает GitHub из кода в этом репозитории, а не мой компьютер. [Журнал каждой сборки](https://github.com/megatocha/BudsBar/actions/workflows/release.yml) открыт.
+- GitHub подписывает, откуда взялся файл. Проверка через [GitHub CLI](https://cli.github.com): `gh attestation verify BudsBar.exe --repo megatocha/BudsBar`
+- В описании каждого выпуска есть SHA-256. Сравни его с `Get-FileHash BudsBar.exe`
+- Программа не просит прав администратора и ничего не внедряет в другие программы.
+
+### Scoop
+
+Через [Scoop](https://scoop.sh), тогда обновляет тоже он:
 
     scoop bucket add budsbar https://github.com/megatocha/BudsBar
     scoop install budsbar/budsbar

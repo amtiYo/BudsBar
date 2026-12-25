@@ -2,12 +2,12 @@
 
 <h1 align="center">BudsBar</h1>
 
-<p align="center">Headphone battery on the Windows 11 taskbar: percent, time and how many games it is enough for.</p>
+<p align="center">Headphone battery on the Windows 11 taskbar: percent and the time left.</p>
 
 <p align="center">
-  <a href="https://github.com/megatocha/BudsBar/releases/latest"><img src="https://img.shields.io/github/v/release/megatocha/BudsBar?label=version&color=2f6f4f" alt="Latest version"></a>
-  <a href="https://github.com/megatocha/BudsBar/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/megatocha/BudsBar/ci.yml?branch=main&label=checks" alt="Checks"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2f6f4f" alt="MIT license"></a>
+  <a href="https://github.com/megatocha/BudsBar/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/v/release/megatocha/BudsBar?label=version&style=for-the-badge&color=268043&labelColor=262b33&logo=github&logoColor=white"><img src="https://img.shields.io/github/v/release/megatocha/BudsBar?label=version&style=for-the-badge&color=268043&labelColor=e6e9ed&logo=github&logoColor=1f2328" height="28" alt="Latest version"></picture></a>
+  <a href="https://github.com/megatocha/BudsBar/actions/workflows/ci.yml"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/actions/workflow/status/megatocha/BudsBar/ci.yml?branch=main&label=tests&style=for-the-badge&color=268043&labelColor=262b33&logo=githubactions&logoColor=white"><img src="https://img.shields.io/github/actions/workflow/status/megatocha/BudsBar/ci.yml?branch=main&label=tests&style=for-the-badge&color=268043&labelColor=e6e9ed&logo=githubactions&logoColor=1f2328" height="28" alt="Tests"></picture></a>
+  <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/license-MIT-268043?style=for-the-badge&color=268043&labelColor=262b33&logo=opensourceinitiative&logoColor=white"><img src="https://img.shields.io/badge/license-MIT-268043?style=for-the-badge&color=268043&labelColor=e6e9ed&logo=opensourceinitiative&logoColor=1f2328" height="28" alt="MIT license"></picture></a>
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/en/hero-dark.png">
-    <img src="docs/images/en/hero-light.png" width="660" alt="The widget on the taskbar and the window above it: 80%, enough for 6 games">
+    <img src="docs/images/en/hero-light.png" width="495" alt="The widget on the taskbar and the window above it: 78%, 4 h 16 min left">
   </picture>
 </p>
 
@@ -44,20 +44,22 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/en/states-dark.png">
-    <img src="docs/images/en/states-light.png" alt="Six states of the widget: full, time left, over-ear headphones, the last game, charge now, charging">
+    <img src="docs/images/en/states-light.png" alt="Six looks of the widget: time left, both earbuds, over-ear headphones, games, low charge, charging">
   </picture>
 </p>
 
-- The widget stands on the taskbar next to the clock. A left click opens the window, a right click opens the settings.
-- The window has the time left, the charge of both earbuds and the case, and a bar where every part is one game. You set the length of a game yourself.
-- When the charge is not enough for one more game, the widget turns red and a quiet sound plays once. Nothing pops up over a full-screen game.
+- The widget stands on the taskbar, next to the clock or on the left. A left click opens the window, a right click opens the settings.
+- The window has the time left, the charge of both earbuds and the case, and a bar where every part is an hour.
+- Instead of time it can count games, episodes, videos, podcasts, chapters, workouts or trips. You set how long one of them lasts.
+- The widget shows the charge of one earbud or of both, and the second line can be turned off.
+- Half an hour before the end, or whenever you choose, the widget turns red and a short sound plays. Nothing pops up over a full-screen game.
 - The chart shows how many minutes every ten percent lasts, for the left and the right earbud separately. A worn battery loses its last percents several times faster, and here it is visible.
 - 13 languages, light, dark and high-contrast themes, any scale, taskbar at any edge of the screen.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/en/windows-dark.png">
-    <img src="docs/images/en/windows-light.png" alt="The battery chart, the window with one game left, the settings">
+    <img src="docs/images/en/windows-light.png" alt="The battery chart, the settings and the window that counts episodes">
   </picture>
 </p>
 
@@ -80,11 +82,18 @@ Headsets with a 2.4 GHz USB receiver are not supported: every brand has a protoc
 2. Run it. The widget appears when the headphones are connected.
 3. Turn on "Start with Windows" in the settings if you want it to start by itself.
 
-The exe has no code signing certificate, so Windows may show "Windows protected your PC". Then press "More info" and "Run anyway". Every release has a SHA-256 to compare with:
+### Is it safe
 
-    Get-FileHash BudsBar.exe
+The exe has no code signing certificate, so Windows may show "Windows protected your PC": press "More info" and "Run anyway". You don't have to take my word for what is inside:
 
-Or with [Scoop](https://scoop.sh), which then also takes care of updates:
+- GitHub builds every release from the code in this repository, not my computer. The [log of each build](https://github.com/megatocha/BudsBar/actions/workflows/release.yml) is open.
+- GitHub signs where the file came from. Check it with [GitHub CLI](https://cli.github.com): `gh attestation verify BudsBar.exe --repo megatocha/BudsBar`
+- The SHA-256 is in the description of every release. Compare it with `Get-FileHash BudsBar.exe`
+- It doesn't ask for administrator rights and doesn't inject anything into other programs.
+
+### Scoop
+
+With [Scoop](https://scoop.sh), which also takes care of updates:
 
     scoop bucket add budsbar https://github.com/megatocha/BudsBar
     scoop install budsbar/budsbar

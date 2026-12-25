@@ -7,7 +7,7 @@ use budsbar::forecast::Forecast;
 use budsbar::gfx::{Canvas, Color, Gfx, Rect};
 use budsbar::lang::Lang;
 use budsbar::models::recognize;
-use budsbar::settings::{Percents, Settings, parse_curve};
+use budsbar::settings::{Activity, Percents, Settings, parse_curve};
 use budsbar::status::{Placement, Status, Unit};
 use budsbar::theme::Theme;
 use budsbar::ui::{self, Bar, Fit, Notes, Pointer, Press, Sheet, Toggles};
@@ -131,13 +131,12 @@ impl Set {
         Ok(picture)
     }
 
-    /// The chart, the settings and the same charge counted in games.
+    /// The chart, the settings and the window that counts episodes.
     fn windows(&self) -> Result<Picture> {
         const S: f32 = 1.7;
         const GAP: usize = 34;
-        let settings = Settings::default();
-        let games = Settings { in_time: false, ..Default::default() };
-        let view = self.view(MINE, pair(80, 78, Placement::Worn), &games);
+        let settings = Settings { in_time: false, activity: Activity::Episode, ..Default::default() };
+        let view = self.view(MINE, pair(80, 78, Placement::Worn), &settings);
         let on = Toggles { signal: 1.0, autostart: 1.0, update: Some(1.0), hide: 0.0 };
         let usage = view.usage.as_ref().unwrap();
         let all = [
