@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org). What users will notic
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-25
+
 - The time left instead of the number of games: in the title, on the bar, where a piece is now an hour, and in the warning, which comes 30 minutes before the end or whenever you choose. Whoever has settings from an older version keeps counting in games.
 - Not only games: count in episodes, videos, podcasts, chapters, workouts or trips. The list opens from the length of a game in the settings, and each of them remembers its own length.
 - A page for the widget: the charge of one earbud, of both or none, and a place on the left of the taskbar.
