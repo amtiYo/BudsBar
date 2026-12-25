@@ -237,7 +237,7 @@ pub fn build(input: &Input) -> View {
         first: match (settings.percents, status.charge) {
             (Percents::Nothing, _) => None,
             (Percents::Both, Charge::Pair([left, right])) if left.present() && right.present() => {
-                Some(lang.percent(format!("{} · {}", left.percent, right.percent)))
+                Some(lang.percent(format!("{}  {}", left.percent, right.percent)))
             }
             _ => Some(lang.percent(estimate.percent)),
         },
@@ -527,7 +527,7 @@ mod tests {
         };
         let pair = Status::pair(bud(61), bud(90), None);
         assert_eq!(show(&pair, Percents::One), (Some("61%".into()), Some(61)));
-        assert_eq!(show(&pair, Percents::Both), (Some("61 · 90%".into()), Some(61)));
+        assert_eq!(show(&pair, Percents::Both), (Some("61  90%".into()), Some(61)));
         assert_eq!(show(&pair, Percents::Nothing), (None, Some(61)));
         // There is nothing to put on the other side of the dot.
         assert_eq!(show(&Status::whole(70), Percents::Both).0, Some("70%".into()));
