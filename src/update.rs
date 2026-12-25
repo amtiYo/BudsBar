@@ -5,15 +5,16 @@
 
 use crate::startup;
 use std::io::{Error, Result};
-use std::os::windows::process::CommandExt;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use windows::Data::Json::JsonObject;
+use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Networking::WinHttp::*;
 use windows::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
-use windows::core::{HSTRING, PCWSTR, h, w};
+use windows::Win32::System::Threading::*;
+use windows::core::{HSTRING, PCWSTR, PWSTR, h, w};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const RELEASES: PCWSTR = w!("https://github.com/megatocha/BudsBar/releases");
@@ -98,8 +99,9 @@ pub fn possible() -> bool {
 /// Starts the program that is now in place of this one.
 pub fn restart() {
     let Ok(exe) = std::env::current_exe() else { return };
-    if Command::new(&exe).spawn().is_err() && std::fs::rename(exe.with_extension("old"), &exe).is_ok() {
-        let _ = Command::new(&exe).spawn();
+    let start = || launch(&exe, "", PROCESS_CREATION_FLAGS(0));
+    if start().is_err() && std::fs::rename(exe.with_extension("old"), &exe).is_ok() {
+        let _ = start();
     }
 }
 
@@ -190,19 +192,28 @@ fn replace(exe: &Path, bytes: &[u8]) -> Result<()> {
 
 /// An antivirus or Smart App Control may refuse the new exe. Better to learn it while the old one is still running.
 fn probe(exe: &Path) -> Result<()> {
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let mut child = Command::new(exe).arg("--version").creation_flags(CREATE_NO_WINDOW).spawn()?;
-    let start = Instant::now();
-    loop {
-        match child.try_wait()? {
-            Some(status) if status.success() => return Ok(()),
-            Some(status) => return Err(Error::other(format!("the new version fails with {status}"))),
-            None if start.elapsed() > PROBE => {
-                let _ = child.kill();
-                return Err(Error::other("the new version hangs"));
-            }
-            None => std::thread::sleep(Duration::from_millis(50)),
-        }
+    let child = launch(exe, "--version", CREATE_NO_WINDOW)?;
+    let handle = HANDLE(child.as_raw_handle());
+    if unsafe { WaitForSingleObject(handle, PROBE.as_millis() as u32) } != WAIT_OBJECT_0 {
+        let _ = unsafe { TerminateProcess(handle, 1) };
+        return Err(Error::other("the new version hangs"));
+    }
+    let mut code = 0;
+    unsafe { GetExitCodeProcess(handle, &mut code)? };
+    if code == 0 { Ok(()) } else { Err(Error::other(format!("the new version fails with {code:#x}"))) }
+}
+
+/// `std::process::Command` can do it too, but it makes the exe 48 KB larger. Part of that is how to run
+/// batch files through `cmd.exe`, and we never do it.
+fn launch(exe: &Path, arguments: &str, flags: PROCESS_CREATION_FLAGS) -> Result<OwnedHandle> {
+    let mut line: Vec<u16> = format!("\"{}\" {arguments}\0", exe.display()).encode_utf16().collect();
+    let startup = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, ..Default::default() };
+    let mut started = PROCESS_INFORMATION::default();
+    let (name, line) = (HSTRING::from(exe), Some(PWSTR(line.as_mut_ptr())));
+    unsafe {
+        CreateProcessW(&name, line, None, None, false, flags, None, None, &startup, &mut started)?;
+        drop(OwnedHandle::from_raw_handle(started.hThread.0));
+        Ok(OwnedHandle::from_raw_handle(started.hProcess.0))
     }
 }
 
