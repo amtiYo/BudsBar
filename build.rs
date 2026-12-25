@@ -9,7 +9,7 @@ const RT_ICON: u32 = 3;
 const RT_GROUP_ICON: u32 = 14;
 const RT_VERSION: u32 = 16;
 const RT_MANIFEST: u32 = 24;
-const RUSSIAN: u32 = 0x0419;
+const ENGLISH: u32 = 0x0409;
 
 const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
@@ -100,9 +100,9 @@ fn version() -> Vec<u8> {
     ]
     .iter()
     .fold(Vec::new(), |all, (key, value)| join(all, block(key, true, &wide(value), &[])));
-    let table = block("041904B0", true, &[], &strings);
+    let table = block("040904B0", true, &[], &strings);
     let info = block("StringFileInfo", true, &[], &table);
-    let translation = block("Translation", false, &[0x19, 0x04, 0xB0, 0x04], &[]);
+    let translation = block("Translation", false, &[0x09, 0x04, 0xB0, 0x04], &[]);
     let var = block("VarFileInfo", true, &[], &translation);
     block("VS_VERSION_INFO", false, &fixed, &join(info, var))
 }
@@ -179,7 +179,7 @@ fn object(resources: &[Resource]) -> Vec<u8> {
         for r in list {
             names.extend(entry(r.id, langs_at + index * (DIR + ENTRY), true));
             langs.extend(dir(1));
-            langs.extend(entry(RUSSIAN, leaves_at + index * LEAF, false));
+            langs.extend(entry(ENGLISH, leaves_at + index * LEAF, false));
             // Only the linker knows the address of the data, hence the relocation.
             relocations.push((leaves_at + index * LEAF) as u32);
             leaves.extend(((data_at + data.len()) as u32).to_le_bytes());
