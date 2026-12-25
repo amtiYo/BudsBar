@@ -10,6 +10,13 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2f6f4f" alt="MIT license"></a>
 </p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://skillicons.dev/icons?i=rust,windows,powershell,githubactions&theme=dark">
+    <img src="https://skillicons.dev/icons?i=rust,windows,powershell,githubactions&theme=light" height="40" alt="Built with Rust, the Windows API, PowerShell and GitHub Actions">
+  </picture>
+</p>
+
 <p align="center"><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a></p>
 
 <p align="center">

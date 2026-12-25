@@ -4,6 +4,13 @@
 
 <p align="center">Заряд наушников на панели задач Windows 11: проценты, время и на сколько игр его хватит.</p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://skillicons.dev/icons?i=rust,windows,powershell,githubactions&theme=dark">
+    <img src="https://skillicons.dev/icons?i=rust,windows,powershell,githubactions&theme=light" height="40" alt="Сделано на Rust, Windows API, PowerShell и GitHub Actions">
+  </picture>
+</p>
+
 <p align="center"><a href="README.md">English</a> · <b>Русский</b> · <a href="README.uk.md">Українська</a></p>
 
 <p align="center">
