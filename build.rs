@@ -44,6 +44,8 @@ fn main() {
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("resources.o");
     std::fs::write(&out, object(&resources)).unwrap();
     println!("cargo:rustc-link-arg-bins={}", out.display());
+    // The linker writes the time of the build into the exe. Without it anybody can build the same file, byte for byte.
+    println!("cargo:rustc-link-arg-bins=--no-insert-timestamp");
     // Without the manifest Windows refuses a transparent child window, so the demo example needs it too.
     println!("cargo:rustc-link-arg-examples={}", out.display());
 }

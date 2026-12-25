@@ -89,6 +89,7 @@ The exe has no code signing certificate, so Windows may show "Windows protected 
 - GitHub builds every release from the code in this repository, not my computer. The [log of each build](https://github.com/megatocha/BudsBar/actions/workflows/release.yml) is open.
 - GitHub signs where the file came from. Check it with [GitHub CLI](https://cli.github.com): `gh attestation verify BudsBar.exe --repo megatocha/BudsBar`
 - The SHA-256 is in the description of every release. Compare it with `Get-FileHash BudsBar.exe`
+- Since version 0.6.0 you can build the same file yourself, byte for byte: get the code of the release, run `./build.ps1` and compare the SHA-256. The version of Rust has to be the one in the description of the release.
 - It doesn't ask for administrator rights and doesn't inject anything into other programs.
 
 ### Scoop

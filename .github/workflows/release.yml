@@ -27,7 +27,7 @@ jobs:
       - run: ./build.ps1
       - run: |
           $hash = (Get-FileHash dist\BudsBar.exe).Hash.ToLower()
-          Add-Content notes.md "`n`nSHA-256 of BudsBar.exe: ``$hash``"
+          Add-Content notes.md "`n`nSHA-256 of BudsBar.exe: ``$hash``, built with ``$(rustc --version)``"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/BudsBar.exe

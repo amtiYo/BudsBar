@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org). What users will notic
 
 ## Unreleased
 
+- Anybody can build the same BudsBar.exe as in the release, byte for byte, and check it with the SHA-256.
+
 ## 0.5.0 - 2026-12-25
 
 - The time left instead of the number of games: in the title, on the bar, where a piece is now an hour, and in the warning, which comes 30 minutes before the end or whenever you choose. Whoever has settings from an older version keeps counting in games.
