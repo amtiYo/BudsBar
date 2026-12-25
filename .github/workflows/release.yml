@@ -59,3 +59,8 @@ jobs:
         with:
           name: BudsBar.msix
           path: dist/BudsBar.msix
+
+  virustotal:
+    needs: release
+    uses: ./.github/workflows/virustotal.yml
+    secrets: inherit
