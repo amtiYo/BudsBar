@@ -8,10 +8,10 @@ use budsbar::gfx::{Canvas, Color, Gfx};
 use budsbar::icons::{self, Fill};
 use budsbar::lang::Lang;
 use budsbar::models::{Form, recognize};
-use budsbar::settings::{SecondLine, Settings, parse_curve};
+use budsbar::settings::{Percents, Settings, parse_curve};
 use budsbar::status::{Placement, Status, Unit};
 use budsbar::theme::Theme;
-use budsbar::ui::{self, Bar, Fit, Pointer, Press};
+use budsbar::ui::{self, Bar, Fit, Pointer, Press, Sheet};
 use budsbar::view::{self, Looks, View, Waiting};
 use shared::save;
 
@@ -34,7 +34,7 @@ fn main() -> windows::core::Result<()> {
     // A battery about three years old: holds evenly and falls off a cliff at the end.
     let left = "40/0.6 40/1.1 38/2 28/2 27/2 27/2 26/2 26/2 29/2 31/2";
     let right = "40/0.5 40/0.9 36/2 30/2 30/2 29/2 27/2 27/2 31/2 33/2";
-    let show = |name: &str, status: Status, second_line: SecondLine| -> View {
+    let show = |name: &str, status: Status, settings: &Settings| -> View {
         let model = recognize(name, 0, None).unwrap();
         let forecast = Forecast::new(model.hours, [left, right, ""].map(parse_curve));
         view::build(&view::Input {
@@ -46,7 +46,7 @@ fn main() -> windows::core::Result<()> {
             case: Some(64),
             last_seen: None,
             forecast: &forecast,
-            settings: &Settings { second_line, ..Default::default() },
+            settings,
             now: 0.0,
             clock: CLOCK,
             tell: |minutes| format!("{:02}:{:02}", minutes / 60, minutes % 60),
@@ -56,19 +56,19 @@ fn main() -> windows::core::Result<()> {
     let (dark, light) = (Theme::new(true, None), Theme::new(false, None));
     let worn = Placement::Worn;
 
-    let window = |scale: f32| {
-        Canvas::new(&gfx, (ui::FLYOUT.0 * scale).round() as i32, (ui::FLYOUT.1 * scale).round() as i32, scale)
+    let time = Settings::default();
+    let window = |scale: f32, height: f32| {
+        Canvas::new(&gfx, (ui::WIDTH * scale).round() as i32, (height * scale).round() as i32, scale)
     };
-    let hero = show(MINE, pair(29, 32, worn), SecondLine::Matches);
-    let mut c = window(WINDOW)?;
-    c.paint(Color::hex(0x2B2B2B, 1.0), |c| drop(ui::main_page(c, &hero, &dark, MINE, Pointer::default())));
-    save(&c, &dir, "window");
-    let home = show(MINE, pair(78, 80, worn), SecondLine::Matches);
-    c.paint(Color::hex(0x2B2B2B, 1.0), |c| drop(ui::main_page(c, &home, &dark, MINE, Pointer::default())));
+    let home = show(MINE, pair(80, 78, worn), &time);
+    let height = ui::main_height(&home);
+    let mut c = window(WINDOW, height)?;
+    let sheet = Sheet { theme: &dark, pointer: Pointer::default(), height };
+    c.paint(Color::hex(0x2B2B2B, 1.0), |c| drop(ui::main_page(c, sheet, &home, MINE)));
     save(&c, &dir, "home");
-    let mut c = window(CHART)?;
-    let usage = hero.usage.as_ref().unwrap();
-    c.paint(Color::hex(0xF7F7F7, 1.0), |c| drop(ui::usage_page(c, usage, &light, Pointer::default(), 1.0)));
+    let mut c = window(CHART, ui::USAGE_HEIGHT)?;
+    let sheet = Sheet { theme: &light, pointer: Pointer::default(), height: ui::USAGE_HEIGHT };
+    c.paint(Color::hex(0xF7F7F7, 1.0), |c| drop(ui::usage_page(c, sheet, home.usage.as_ref().unwrap(), 1.0)));
     save(&c, &dir, "usage");
 
     let widget = |name: &str, v: &View, t: &Theme, ground: u32, fit: Fit, scale: f32| -> windows::core::Result<()> {
@@ -79,17 +79,18 @@ fn main() -> windows::core::Result<()> {
         save(&c, &dir, name);
         Ok(())
     };
-    widget("taskbar", &hero, &dark, TASKBAR, Fit::Full, WINDOW)?;
     widget("home-bar", &home, &dark, TASKBAR, Fit::Full, WINDOW)?;
+    let both = Settings { percents: Percents::Both, ..Default::default() };
+    let games = Settings { games: true, ..Default::default() };
     let states = [
-        ("full", pair(97, 98, worn), SecondLine::Matches),
-        ("time", pair(64, 66, worn), SecondLine::Time),
-        ("last", pair(29, 32, worn), SecondLine::Matches),
-        ("low", pair(12, 14, worn), SecondLine::Matches),
-        ("charging", pair(38, 41, Placement::InCase), SecondLine::Matches),
+        ("full", pair(98, 97, worn), &time),
+        ("both", pair(66, 64, worn), &both),
+        ("games", pair(66, 64, worn), &games),
+        ("low", pair(14, 12, worn), &time),
+        ("charging", pair(41, 38, Placement::InCase), &time),
     ];
-    for (name, status, line) in states {
-        widget(name, &show(MINE, status, line), &dark, GROUND, Fit::Full, WIDGET)?;
+    for (name, status, settings) in states {
+        widget(name, &show(MINE, status, settings), &dark, GROUND, Fit::Full, WIDGET)?;
     }
     let ink = Color::hex(0x1B1B1B, 1.0);
     for (name, form) in [("bean", Form::Bean), ("stem", Form::Stem), ("over", Form::OverEar)] {

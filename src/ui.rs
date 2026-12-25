@@ -5,7 +5,7 @@ use crate::gfx::{Align, Canvas, Color, Font, Gfx, Rect};
 use crate::icons::{self, Fill};
 use crate::lang::{Lang, fill};
 use crate::models::Form;
-use crate::settings::{SecondLine, Settings};
+use crate::settings::{Percents, SecondLine, Settings};
 use crate::theme::Theme;
 use crate::update;
 use crate::view::{Gauge, Kind, Level, Part, Usage, View};
@@ -52,12 +52,18 @@ pub struct Bar {
 }
 
 /// The lines next to the icon that fit into this look.
-fn lines<'a>(gfx: &Gfx, v: &'a View, bar: Bar, fit: Fit) -> (Option<String>, Option<&'a str>) {
-    let percent = v.percent.filter(|_| fit != Fit::Icon).map(|p| gfx.lang.percent(p));
-    let second = v.second.as_deref().filter(|_| percent.is_some() && fit == Fit::Full);
+fn lines(gfx: &Gfx, v: &View, bar: Bar, fit: Fit) -> (Option<String>, Option<String>) {
+    if fit == Fit::Icon {
+        return (None, None);
+    }
     // On a vertical taskbar a line can't be wider than the taskbar itself.
-    let second = second.filter(|s| !bar.vertical || gfx.width(s, SECOND) <= bar.thickness - 4.0);
-    (percent, second)
+    let fits = |s: &String, font| !bar.vertical || gfx.width(s, font) <= bar.thickness - 4.0;
+    let Some(first) = &v.first else {
+        // The only line takes the place of the percentage.
+        return (v.second.clone().filter(|s| fits(s, PERCENT)), None);
+    };
+    let first = Some(first.clone()).filter(|s| fits(s, PERCENT)).or(v.percent.map(|p| gfx.lang.percent(p)));
+    (first, v.second.clone().filter(|s| fit == Fit::Full && fits(s, SECOND)))
 }
 
 /// Length of the widget along the taskbar.
@@ -71,7 +77,7 @@ pub fn widget_length(gfx: &Gfx, v: &View, bar: Bar, fit: Fit) -> f32 {
     let Some(percent) = percent else { return icon };
     // Room for two wide digits, so that the widget doesn't twitch on every percent.
     let first = gfx.width(&percent, PERCENT).max(gfx.width(&gfx.lang.percent(88), PERCENT));
-    let second = second.map_or(0.0, |s| gfx.width(s, SECOND));
+    let second = second.map_or(0.0, |s| gfx.width(&s, SECOND));
     let text = match bar.thickness >= TWO_LINES {
         true => first.max(second),
         false if second > 0.0 => first + 6.0 + second,
@@ -116,7 +122,7 @@ pub fn widget(c: &mut Canvas, v: &View, t: &Theme, bar: Bar, fit: Fit, press: Pr
             y += 15.0;
         }
         if let Some(second) = second {
-            c.text(second, SECOND, mid, y, Align::Center, quiet);
+            c.text(&second, SECOND, mid, y, Align::Center, quiet);
         }
         return;
     }
@@ -127,12 +133,12 @@ pub fn widget(c: &mut Canvas, v: &View, t: &Theme, bar: Bar, fit: Fit, press: Pr
     match (percent, second) {
         (Some(percent), Some(second)) if h >= TWO_LINES => {
             c.text(&percent, PERCENT, x, mid - 7.5, Align::Left, t.text);
-            c.text(second, SECOND, x, mid + 8.5, Align::Left, quiet);
+            c.text(&second, SECOND, x, mid + 8.5, Align::Left, quiet);
         }
         (Some(percent), second) => {
             let first = c.text(&percent, PERCENT, x, mid, Align::Left, t.text);
             if let Some(second) = second {
-                c.text(second, SECOND, x + first + 6.0, mid + 0.5, Align::Left, quiet);
+                c.text(&second, SECOND, x + first + 6.0, mid + 0.5, Align::Left, quiet);
             }
         }
         _ => {}
@@ -141,14 +147,35 @@ pub fn widget(c: &mut Canvas, v: &View, t: &Theme, bar: Bar, fit: Fit, press: Pr
 
 // ---------------------------------------------------------------- the flyout
 
-pub const FLYOUT: (f32, f32) = (340.0, 296.0);
+pub const WIDTH: f32 = 340.0;
 const MARGIN: f32 = 22.0;
-const RIGHT: f32 = FLYOUT.0 - MARGIN;
-const MID: f32 = FLYOUT.0 / 2.0;
+const RIGHT: f32 = WIDTH - MARGIN;
+const MID: f32 = WIDTH / 2.0;
 /// The bar with buttons at the bottom, like in the quick settings of Windows 11.
 const FOOTER: f32 = 48.0;
-const FOOTER_TOP: f32 = FLYOUT.1 - FOOTER;
-const FOOTER_MID: f32 = FLYOUT.1 - FOOTER / 2.0;
+/// Rows of the settings: the middle of the first one and the distance between them.
+const FIRST: f32 = 70.0;
+const STEP: f32 = 38.0;
+
+const fn rows(count: usize) -> f32 {
+    FIRST + STEP * (count - 1) as f32 + 28.0
+}
+
+// Every page is as tall as what is on it.
+pub const USAGE_HEIGHT: f32 = 296.0;
+pub const WIDGET_HEIGHT: f32 = rows(4);
+pub const LANGUAGES_HEIGHT: f32 = 296.0;
+/// No page is taller than this.
+pub const TALLEST: f32 = settings_height(true);
+
+pub fn main_height(v: &View) -> f32 {
+    if v.gauge.is_some() { 296.0 } else { 252.0 }
+}
+
+pub const fn settings_height(updates: bool) -> f32 {
+    rows(if updates { 6 } else { 5 }) + FOOTER
+}
+
 const BODY: Font = Font::text(14.0);
 const CAPTION: Font = Font::small(12.0);
 const GLYPH: Font = Font::icon(16.0);
@@ -156,6 +183,7 @@ const GLYPH: Font = Font::icon(16.0);
 mod glyph {
     pub const SETTINGS: &str = "\u{E713}";
     pub const BACK: &str = "\u{E72B}";
+    pub const NEXT: &str = "\u{E76C}";
     pub const MINUS: &str = "\u{E738}";
     pub const PLUS: &str = "\u{E710}";
     pub const VOLUME: &str = "\u{E767}";
@@ -168,10 +196,16 @@ pub enum Action {
     OpenSettings,
     OpenUsage,
     OpenLanguages,
+    OpenWidget,
     Back,
     /// A bar of the chart: shows its own numbers under the mouse.
     Band(usize),
+    /// Count in games or in time.
+    Games(bool),
+    Percents(Percents),
     SecondLine(SecondLine),
+    /// The widget at the far end of the taskbar or by the clock.
+    Corner(bool),
     Shorter,
     Longer,
     Signal,
@@ -200,15 +234,29 @@ pub struct Pointer {
     pub focus: Option<Action>,
 }
 
+/// The window under a page.
+#[derive(Clone, Copy)]
+pub struct Sheet<'a> {
+    pub theme: &'a Theme,
+    pub pointer: Pointer,
+    /// While the window goes from one page to another, it is not as tall as the page wants.
+    pub height: f32,
+}
+
 /// A frame of the window: draws and collects the areas for clicks along the way.
 struct Page<'a> {
     c: &'a mut Canvas,
     t: &'a Theme,
     pointer: Pointer,
+    height: f32,
     hits: Vec<Hit>,
 }
 
-impl Page<'_> {
+impl<'a> Page<'a> {
+    fn new(c: &'a mut Canvas, sheet: Sheet<'a>) -> Self {
+        Self { c, t: sheet.theme, pointer: sheet.pointer, height: sheet.height, hits: Vec::new() }
+    }
+
     fn button(&mut self, rect: Rect, action: Action) {
         self.hits.push(Hit { rect, action });
         if self.pointer.hover == Some(action) {
@@ -276,21 +324,35 @@ impl Page<'_> {
     }
 
     fn footer(&mut self) {
-        self.c.fill(Rect::new(0.0, FOOTER_TOP, FLYOUT.0, FOOTER), 0.0, self.t.footer);
-        self.c.fill(Rect::new(0.0, FOOTER_TOP, FLYOUT.0, 1.0), 0.0, self.t.line);
+        // Wider and taller than the window: no edges show up while the pages slide and the window grows.
+        let bar = Rect::new(-WIDTH, self.height - FOOTER, 3.0 * WIDTH, TALLEST);
+        self.c.fill(bar, 0.0, self.t.footer);
+        self.c.fill(Rect { h: 1.0, ..bar }, 0.0, self.t.line);
+    }
+
+    fn footer_mid(&self) -> f32 {
+        self.height - FOOTER / 2.0
+    }
+
+    /// A row that leads to another page.
+    fn link(&mut self, text: &str, y: f32, action: Action) {
+        self.button(Rect::new(MARGIN - 10.0, y - 17.0, RIGHT - MARGIN + 20.0, 34.0), action);
+        self.label(text, y);
+        self.c.text(glyph::NEXT, Font::icon(12.0), RIGHT - 6.0, y, Align::Center, self.t.muted);
     }
 }
 
-pub fn main_page(c: &mut Canvas, v: &View, t: &Theme, name: &str, pointer: Pointer) -> Vec<Hit> {
-    let mut p = Page { c, t, pointer, hits: Vec::new() };
+pub fn main_page(c: &mut Canvas, sheet: Sheet, v: &View, name: &str) -> Vec<Hit> {
+    let t = sheet.theme;
+    let mut p = Page::new(c, sheet);
     p.footer();
-    p.c.text(&v.footer, CAPTION, MARGIN, FOOTER_MID, Align::Left, t.muted);
+    p.c.text(&v.footer, CAPTION, MARGIN, p.footer_mid(), Align::Left, t.muted);
     if v.usage.is_some() {
-        p.icon_button(glyph::CHART, (RIGHT - 49.0, FOOTER_MID), Action::OpenUsage);
+        p.icon_button(glyph::CHART, (RIGHT - 49.0, p.footer_mid()), Action::OpenUsage);
     }
-    p.icon_button(glyph::SETTINGS, (RIGHT - 9.0, FOOTER_MID), Action::OpenSettings);
+    p.icon_button(glyph::SETTINGS, (RIGHT - 9.0, p.footer_mid()), Action::OpenSettings);
 
-    let Some(games) = v.gauge else {
+    let Some(pieces) = v.gauge else {
         headset(p.c, v, t, t.muted, (MID - icons::whole_width(v.form) * 1.25, 66.0), 2.5);
         p.c.text(&v.title, Font::display(20.0), MID, 148.0, Align::Center, t.text);
         p.c.text(&v.detail, BODY, MID, 176.0, Align::Center, t.muted);
@@ -302,7 +364,7 @@ pub fn main_page(c: &mut Canvas, v: &View, t: &Theme, name: &str, pointer: Point
     p.c.text(&v.detail, BODY, MARGIN, 83.0, Align::Left, t.muted);
     // Not the accent color: for some it is orange or red and would look like a warning.
     let color = t.level_fill(v.level, t.good_fill);
-    gauge(p.c, t, Rect::new(MARGIN, 107.0, RIGHT - MARGIN, 8.0), games, color);
+    gauge(p.c, t, Rect::new(MARGIN, 107.0, RIGHT - MARGIN, 8.0), pieces, color);
 
     let column = (RIGHT - MARGIN) / v.parts.len().max(1) as f32;
     for (i, part) in v.parts.iter().enumerate() {
@@ -334,8 +396,8 @@ fn item(c: &mut Canvas, t: &Theme, form: Form, part: &Part, headset_color: Color
     c.text(part.caption, CAPTION, x, TOP + 83.0, Align::Center, t.muted);
 }
 
-/// The bar cut into games: it is enough for as many games as there are filled whole pieces.
-/// The tail that is not enough for a whole game is paler. If there is nothing but the tail, it is bright.
+/// The bar cut into games or hours: it is enough for as many as there are filled whole pieces.
+/// The tail that is not enough for a whole one is paler. If there is nothing but the tail, it is bright.
 fn gauge(c: &mut Canvas, t: &Theme, r: Rect, gauge: Gauge, color: Color) {
     const CUT: f32 = 3.0;
     // Over-ear headphones can last for forty games: such small pieces can't be counted.
@@ -360,16 +422,16 @@ fn gauge(c: &mut Canvas, t: &Theme, r: Rect, gauge: Gauge, color: Color) {
 /// The drain chart. Across goes the charge from full to empty, up goes the time each ten percent takes.
 /// Time and not percent an hour: this way the area of the bars is the battery life, and a cliff at the end stands out.
 /// `grow` from 0 to 1: the bars grow from left to right.
-pub fn usage_page(c: &mut Canvas, usage: &Usage, t: &Theme, pointer: Pointer, grow: f32) -> Vec<Hit> {
-    let lang = c.lang();
-    let mut p = Page { c, t, pointer, hits: Vec::new() };
+pub fn usage_page(c: &mut Canvas, sheet: Sheet, usage: &Usage, grow: f32) -> Vec<Hit> {
+    let (lang, t, pointer) = (c.lang(), sheet.theme, sheet.pointer);
+    let mut p = Page::new(c, sheet);
     p.header(lang.usage_title);
     let chosen = [pointer.hover, pointer.focus].into_iter().flatten().find_map(|a| match a {
         Action::Band(band) => Some(band),
         _ => None,
     });
     p.footer();
-    p.c.text(&usage.note(chosen, lang), CAPTION, MARGIN, FOOTER_MID, Align::Left, t.muted);
+    p.c.text(&usage.note(chosen, lang), CAPTION, MARGIN, p.footer_mid(), Align::Left, t.muted);
 
     // The legend and the details in one: the numbers change in place, no tooltips needed.
     p.c.text(&Usage::range(chosen, lang), CAPTION, MARGIN, 61.0, Align::Left, t.muted);
@@ -463,9 +525,9 @@ pub struct Notes<'a> {
     pub newer: Option<&'a str>,
 }
 
-pub fn settings_page(c: &mut Canvas, s: &Settings, on: Toggles, notes: Notes, t: &Theme, pointer: Pointer) -> Vec<Hit> {
-    let lang = c.lang();
-    let mut p = Page { c, t, pointer, hits: Vec::new() };
+pub fn settings_page(c: &mut Canvas, sheet: Sheet, s: &Settings, on: Toggles, notes: Notes) -> Vec<Hit> {
+    let (lang, t) = (c.lang(), sheet.theme);
+    let mut p = Page::new(c, sheet);
     let title = p.header(lang.settings);
     let (version, ink) = match notes.newer {
         Some(newer) => (format!("{} → {newer}", update::VERSION), t.accent),
@@ -477,49 +539,41 @@ pub fn settings_page(c: &mut Canvas, s: &Settings, on: Toggles, notes: Notes, t:
     p.c.text(&version, CAPTION, x, 29.0, Align::Left, ink);
     p.icon_button(glyph::LANGUAGE, (RIGHT - 9.0, 28.0), Action::OpenLanguages);
 
-    let (first, step) = if on.update.is_some() { (65.0, 33.0) } else { (70.0, 38.0) };
-    let row = |i: usize| first + i as f32 * step;
-    let y = row(0);
-    p.label(lang.second_line, y);
-    let option = |name, line| (name, Action::SecondLine(line), s.second_line == line);
-    p.segments(
-        y,
-        &[
-            option(lang.show_games, SecondLine::Matches),
-            option(lang.show_time, SecondLine::Time),
-            option(lang.show_nothing, SecondLine::Nothing),
-        ],
-    );
+    let mut y = FIRST;
+    p.link(lang.widget, y, Action::OpenWidget);
 
-    let y = row(1);
-    p.label(lang.game_length, y);
+    y += STEP;
+    p.label(lang.count_in, y);
+    p.segments(y, &[(lang.show_time, Action::Games(false), !s.games), (lang.show_games, Action::Games(true), s.games)]);
+
+    y += STEP;
+    p.label(if s.games { lang.game_length } else { lang.warn_at }, y);
     p.icon_button(glyph::MINUS, (RIGHT - 114.0, y), Action::Shorter);
-    p.c.text(&fill(lang.minutes, [("m", &s.match_minutes.to_string())]), BODY, RIGHT - 65.0, y, Align::Center, t.text);
+    let minutes = fill(lang.minutes, [("m", &s.enough_minutes().to_string())]);
+    p.c.text(&minutes, BODY, RIGHT - 65.0, y, Align::Center, t.text);
     p.icon_button(glyph::PLUS, (RIGHT - 16.0, y), Action::Longer);
 
-    let y = row(2);
+    y += STEP;
     p.label(lang.low_sound, y);
     p.toggle(y, on.signal, Action::Signal);
     p.icon_button(glyph::VOLUME, (RIGHT - 64.0, y), Action::PlaySignal);
 
-    let y = row(3);
+    y += STEP;
     p.label(lang.autostart, y);
     p.toggle(y, on.autostart, Action::Autostart);
 
     if let Some(on) = on.update {
-        p.label(lang.auto_update, row(4));
-        p.toggle(row(4), on, Action::AutoUpdate);
+        y += STEP;
+        p.label(lang.auto_update, y);
+        p.toggle(y, on, Action::AutoUpdate);
     }
-
-    let y = row(4 + on.update.is_some() as usize);
-    p.label(lang.hide_when_away, y);
-    p.toggle(y, on.hide, Action::HideWhenAway);
 
     p.footer();
     let [quit_width, report_width] = [lang.quit, lang.copy_report].map(|s| p.c.measure(s, CAPTION).ceil());
+    let y = p.footer_mid();
     let mut link = |text: &str, x: f32, width: f32, action| {
-        p.button(Rect::new(x - 10.0, FOOTER_MID - 16.0, width + 20.0, 32.0), action);
-        p.c.text(text, CAPTION, x + width / 2.0, FOOTER_MID, Align::Center, t.text);
+        p.button(Rect::new(x - 10.0, y - 16.0, width + 20.0, 32.0), action);
+        p.c.text(text, CAPTION, x + width / 2.0, y, Align::Center, t.text);
     };
     link(lang.quit, MARGIN, quit_width, Action::Quit);
     // The width doesn't depend on the label: the button doesn't jump when it changes.
@@ -532,12 +586,54 @@ pub fn settings_page(c: &mut Canvas, s: &Settings, on: Toggles, notes: Notes, t:
     p.hits
 }
 
+/// What the widget shows and where it stands. It changes on the taskbar right away, so there is no preview here.
+pub fn widget_page(c: &mut Canvas, sheet: Sheet, s: &Settings, on: Toggles) -> Vec<Hit> {
+    let lang = c.lang();
+    let mut p = Page::new(c, sheet);
+    p.header(lang.widget);
+
+    let mut y = FIRST;
+    p.label(lang.percents, y);
+    let option = |name, percents| (name, Action::Percents(percents), s.percents == percents);
+    p.segments(
+        y,
+        &[
+            option(lang.show_one, Percents::One),
+            option(lang.show_both, Percents::Both),
+            option(lang.show_nothing, Percents::Nothing),
+        ],
+    );
+
+    y += STEP;
+    p.label(lang.second_line, y);
+    let option = |name, line| (name, Action::SecondLine(line), s.second() == line);
+    let options = [
+        option(lang.show_games, SecondLine::Matches),
+        option(lang.show_time, SecondLine::Time),
+        option(lang.show_nothing, SecondLine::Nothing),
+    ];
+    // Nobody counts games: there is nothing to say about them.
+    p.segments(y, if s.games { &options } else { &options[1..] });
+
+    y += STEP;
+    p.label(lang.position, y);
+    p.segments(
+        y,
+        &[(lang.on_the_left, Action::Corner(true), s.corner), (lang.by_the_clock, Action::Corner(false), !s.corner)],
+    );
+
+    y += STEP;
+    p.label(lang.hide_when_away, y);
+    p.toggle(y, on.hide, Action::HideWhenAway);
+    p.hits
+}
+
 /// The list of languages, each in its own words: whoever opened it by accident will find the way back.
-pub fn language_page(c: &mut Canvas, s: &Settings, t: &Theme, pointer: Pointer) -> Vec<Hit> {
+pub fn language_page(c: &mut Canvas, sheet: Sheet, s: &Settings) -> Vec<Hit> {
     const ROWS: usize = 7;
     const HEIGHT: f32 = 31.0;
-    let lang = c.lang();
-    let mut p = Page { c, t, pointer, hits: Vec::new() };
+    let (lang, t) = (c.lang(), sheet.theme);
+    let mut p = Page::new(c, sheet);
     p.header(lang.language);
     let width = (RIGHT - MARGIN + 20.0 - 4.0) / 2.0;
     let options = [None].into_iter().chain(Lang::all().map(Some));
@@ -585,6 +681,7 @@ mod tests {
                 check(text, title, whole);
             }
             check(&lang.count(lang.enough, 48), title, whole);
+            check(&fill(lang.time_left, [("time", &time)]), title, whole);
             for text in [lang.connecting, lang.unknown, lang.away] {
                 check(text, Font::display(20.0), whole);
             }
@@ -594,6 +691,11 @@ mod tests {
                 fill(lang.enough_with_time, [("enough", &lang.count(lang.enough, 28)), ("time", &about)]),
                 fill(lang.last_seen, [("percent", &lang.percent(88)), ("ago", &lang.ago(59.0 * 60.0))]),
                 lang.count(lang.already, 48),
+                fill(lang.already_time, [("time", &about)]),
+                fill(lang.full_charge, [("time", &about)]),
+                fill(lang.until, [("clock", "10:08 PM")]),
+                fill(lang.until_about, [("clock", "10:08 PM")]),
+                fill(lang.charge_by, [("clock", "10:08 PM")]),
             ];
             detail.iter().for_each(|text| check(text, BODY, whole));
             for text in [lang.charge_while_off, lang.already_for_one, lang.not_yet, lang.connecting_hint] {
@@ -622,10 +724,18 @@ mod tests {
             let header = Font::text(15.0).bold();
             check(lang.usage_title, header, whole - 34.0);
             [lang.settings, lang.language].iter().for_each(|text| check(text, header, whole - 70.0));
-            let options = [lang.show_games, lang.show_time, lang.show_nothing];
-            let segments: f32 = options.iter().map(|o| gfx.width(o, BODY).ceil() + 22.0).sum();
-            check(lang.second_line, BODY, whole - segments - 12.0);
+            for (label, options) in [
+                (lang.count_in, &[lang.show_time, lang.show_games][..]),
+                (lang.percents, &[lang.show_one, lang.show_both, lang.show_nothing]),
+                (lang.second_line, &[lang.show_games, lang.show_time, lang.show_nothing]),
+                (lang.position, &[lang.on_the_left, lang.by_the_clock]),
+            ] {
+                let segments: f32 = options.iter().map(|o| gfx.width(o, BODY).ceil() + 22.0).sum();
+                check(label, BODY, whole - segments - 12.0);
+            }
+            check(lang.widget, header, whole - 34.0);
             check(lang.game_length, BODY, whole - 140.0);
+            check(lang.warn_at, BODY, whole - 140.0);
             check(&fill(lang.minutes, [("m", "88")]), BODY, 62.0);
             check(lang.low_sound, BODY, whole - 88.0);
             [lang.autostart, lang.auto_update, lang.hide_when_away]

@@ -14,10 +14,26 @@ pub enum SecondLine {
     Nothing,
 }
 
+/// Which percentage stands on the widget.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Percents {
+    /// Of the earbud that will run out first.
+    One,
+    Both,
+    Nothing,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
-    pub second_line: SecondLine,
+    /// Count what is left in games. Otherwise in hours and minutes.
+    pub games: bool,
     pub match_minutes: u32,
+    /// How many minutes before the end to warn when nobody counts games.
+    pub warn_minutes: u32,
+    pub percents: Percents,
+    pub second_line: SecondLine,
+    /// The widget stands at the far end of the taskbar and not by the clock.
+    pub corner: bool,
     pub signal: bool,
     pub hide_when_away: bool,
     pub auto_update: bool,
@@ -29,13 +45,32 @@ impl Settings {
     pub fn lang(&self) -> Lang {
         self.language.unwrap_or_else(Lang::system)
     }
+
+    /// What the second line of the widget shows: games only make sense for those who count in them.
+    pub fn second(&self) -> SecondLine {
+        if self.second_line == SecondLine::Matches && !self.games { SecondLine::Time } else { self.second_line }
+    }
+
+    /// With less than this left it is time to charge: one game or the chosen number of minutes.
+    pub fn enough_minutes(&self) -> u32 {
+        if self.games { self.match_minutes } else { self.warn_minutes }
+    }
+
+    pub fn change_enough(&mut self, by: i32) {
+        let minutes = if self.games { &mut self.match_minutes } else { &mut self.warn_minutes };
+        *minutes = minutes.saturating_add_signed(by).clamp(*MATCH_RANGE.start(), *MATCH_RANGE.end());
+    }
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            second_line: SecondLine::Matches,
+            games: false,
             match_minutes: 40,
+            warn_minutes: 30,
+            percents: Percents::One,
+            second_line: SecondLine::Matches,
+            corner: false,
             signal: true,
             hide_when_away: false,
             auto_update: true,
@@ -153,10 +188,24 @@ impl Store {
             SecondLine::Time => "time",
             SecondLine::Nothing => "nothing",
         };
-        let mut out = format!(
-            "second_line={line}\r\nmatch_minutes={}\r\nsignal={}\r\nhide_when_away={}\r\nauto_update={}\r\n",
-            s.match_minutes, s.signal as u8, s.hide_when_away as u8, s.auto_update as u8,
-        );
+        let percents = match s.percents {
+            Percents::One => "one",
+            Percents::Both => "both",
+            Percents::Nothing => "nothing",
+        };
+        let mut out = String::new();
+        for (key, value) in [
+            ("games", s.games as u32),
+            ("match_minutes", s.match_minutes),
+            ("warn_minutes", s.warn_minutes),
+            ("corner", s.corner as u32),
+            ("signal", s.signal as u32),
+            ("hide_when_away", s.hide_when_away as u32),
+            ("auto_update", s.auto_update as u32),
+        ] {
+            let _ = write!(out, "{key}={value}\r\n");
+        }
+        let _ = write!(out, "percents={percents}\r\nsecond_line={line}\r\n");
         if let Some(lang) = s.language {
             let _ = write!(out, "language={}\r\n", lang.tag);
         }
@@ -186,7 +235,8 @@ impl Store {
 const CURVES: [&str; 3] = ["left", "right", "whole"];
 
 fn parse(text: &str) -> (Settings, Vec<Memory>) {
-    let mut s = Settings::default();
+    // Before 0.5 there were only games. Whoever has a file from then keeps them.
+    let mut s = Settings { games: text.contains("second_line="), ..Default::default() };
     let mut devices: Vec<Memory> = Vec::new();
     for line in text.lines().map(str::trim) {
         if let Some(address) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
@@ -205,11 +255,21 @@ fn parse(text: &str) -> (Settings, Vec<Memory>) {
                     _ => SecondLine::Matches,
                 }
             }
-            "match_minutes" => {
-                if let Ok(v) = value.parse::<u32>() {
-                    s.match_minutes = v.clamp(*MATCH_RANGE.start(), *MATCH_RANGE.end());
+            "percents" => {
+                s.percents = match value {
+                    "both" => Percents::Both,
+                    "nothing" => Percents::Nothing,
+                    _ => Percents::One,
                 }
             }
+            "match_minutes" | "warn_minutes" => {
+                if let Ok(v) = value.parse::<u32>() {
+                    let minutes = if key == "warn_minutes" { &mut s.warn_minutes } else { &mut s.match_minutes };
+                    *minutes = v.clamp(*MATCH_RANGE.start(), *MATCH_RANGE.end());
+                }
+            }
+            "games" => s.games = value != "0",
+            "corner" => s.corner = value == "1",
             "signal" => s.signal = value != "0",
             "hide_when_away" => s.hide_when_away = value == "1",
             "auto_update" => s.auto_update = value != "0",
@@ -282,8 +342,12 @@ mod tests {
     fn survives_round_trip() {
         let mut store = Store::at(PathBuf::new());
         store.settings = Settings {
-            second_line: SecondLine::Time,
+            games: true,
             match_minutes: 35,
+            warn_minutes: 20,
+            percents: Percents::Both,
+            second_line: SecondLine::Time,
+            corner: true,
             signal: false,
             hide_when_away: true,
             auto_update: false,
@@ -307,6 +371,20 @@ mod tests {
         let (settings, devices) = parse(text);
         assert_eq!((settings.match_minutes, settings.second_line), (90, SecondLine::Matches));
         assert_eq!(devices, [Memory::new(0, Form::Bean)]);
+    }
+
+    #[test]
+    fn only_old_files_count_in_games_by_themselves() {
+        let games = |text| parse(text).0.games;
+        assert!(games("second_line=time\r\nmatch_minutes=40\r\n"));
+        assert!(!games(""));
+        assert!(!games("games=0\r\nmatch_minutes=40\r\nsecond_line=matches\r\n"));
+        let mut settings = Settings::default();
+        assert_eq!((settings.second(), settings.enough_minutes()), (SecondLine::Time, 30));
+        settings.change_enough(-100);
+        assert_eq!((settings.warn_minutes, settings.match_minutes), (10, 40));
+        settings.games = true;
+        assert_eq!((settings.second(), settings.enough_minutes()), (SecondLine::Matches, 40));
     }
 
     /// The file of the first version lay next to the exe and knew only one pair of headphones.

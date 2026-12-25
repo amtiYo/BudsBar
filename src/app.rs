@@ -10,7 +10,7 @@ use crate::link::{self, Event, Headset, Notify, Source};
 use crate::models::{CaseShape, Form};
 use crate::neighbors::{self, Button, Neighbors};
 use crate::report;
-use crate::settings::{MATCH_RANGE, SecondLine, Seen, Store};
+use crate::settings::{SecondLine, Seen, Store};
 use crate::shell::{self, RadioEvent, RadioWatch, Taskbar};
 use crate::status::Status;
 use crate::theme::Theme;
@@ -23,7 +23,6 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
-use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::Controls::{MARGINS, WM_MOUSELEAVE};
@@ -72,13 +71,14 @@ enum Page {
     Main,
     Usage,
     Settings,
+    Widget,
     Languages,
 }
 
 impl Page {
     /// Where the back button leads.
     fn parent(self) -> Self {
-        if self == Self::Languages { Self::Settings } else { Self::Main }
+        if self.depth() == 2 { Self::Settings } else { Self::Main }
     }
 
     /// The button on the parent page that opened this one.
@@ -86,6 +86,7 @@ impl Page {
         match self {
             Self::Usage => Action::OpenUsage,
             Self::Languages => Action::OpenLanguages,
+            Self::Widget => Action::OpenWidget,
             _ => Action::OpenSettings,
         }
     }
@@ -95,7 +96,7 @@ impl Page {
         match self {
             Self::Main => 0,
             Self::Usage | Self::Settings => 1,
-            Self::Languages => 2,
+            Self::Widget | Self::Languages => 2,
         }
     }
 }
@@ -144,6 +145,10 @@ struct App {
     widget_pressed: bool,
 
     flyout: HWND,
+    /// A layer with the picture, there is one while the window is open. The compositor gets what is drawn in the
+    /// window itself one frame later than its new size, and a growing window would show an empty edge. The layer
+    /// is always as tall as the tallest page, and the window only uncovers it.
+    layer: Option<HWND>,
     /// Windows can blur what is behind the window.
     backdrop: bool,
     flyout_canvas: Option<Canvas>,
@@ -152,6 +157,12 @@ struct App {
     /// The page that is leaving while `turn` goes from 0 to 1.
     before: Page,
     turn: Tween,
+    /// The window grows and shrinks together with the pages.
+    height: Tween,
+    /// The size it has on the screen now.
+    size: (i32, i32),
+    /// Above what it has opened. The widget may go to the other end meanwhile, the window waits for its next time.
+    anchor: i32,
     /// The bars of the chart grow when it opens.
     bars: Tween,
     toggles: [Tween; 4],
@@ -311,12 +322,16 @@ pub fn run(
             widget_hover: Tween::at(0.0),
             widget_pressed: false,
             flyout,
+            layer: None,
             backdrop: false,
             flyout_canvas: None,
             open: Tween::at(0.0),
             page: Page::Main,
             before: Page::Main,
             turn: Tween::at(1.0),
+            height: Tween::at(0.0),
+            size: (0, 0),
+            anchor: 0,
             bars: Tween::at(0.0),
             moving: Moving::default(),
             copied: false,
@@ -441,7 +456,7 @@ impl App {
             Some(e) if !charging => e.minutes = self.countdown.hold(e.minutes, now),
             _ => self.countdown.reset(),
         }
-        let minutes_visible = self.flyout_canvas.is_some() || self.store.settings.second_line == SecondLine::Time;
+        let minutes_visible = self.flyout_canvas.is_some() || self.store.settings.second() == SecondLine::Time;
         unsafe {
             match estimate {
                 // Wake up exactly when the minute on the screen has to change.
@@ -601,7 +616,10 @@ impl App {
         const FITS: [Fit; 3] = [Fit::Full, Fit::Percent, Fit::Icon];
         let lengths = FITS.map(|fit| (ui::widget_length(&self.gfx, &self.view, look, fit) * bar.scale).ceil() as i32);
         let margin = (4.0 * bar.scale) as i32;
-        let (fit, end) = neighbors::slot(&self.buttons, bar.tray_at, &lengths, margin);
+        let (fit, end) = match self.store.settings.corner {
+            true => neighbors::far_slot(&self.buttons, bar.tray_at, &lengths, margin, (44.0 * bar.scale) as i32),
+            false => neighbors::slot(&self.buttons, bar.tray_at, &lengths, margin),
+        };
         self.fit = FITS[fit];
         let (length, thickness) = (lengths[fit], bar.thickness());
         self.widget_center = end - length / 2;
@@ -667,13 +685,23 @@ impl App {
         self.toggles[1] = Tween::at(self.autostart as u8 as f32);
         (self.page, self.turn) = (page, Tween::at(1.0));
         self.pointer = Pointer::default();
-        let (w, h) = self.flyout_size(bar.scale);
+        // It has room for any page, so nothing is allocated while the window grows.
+        let size = |v: f32| (v * bar.scale).round() as i32;
+        let (w, h) = (size(ui::WIDTH), size(ui::TALLEST));
         self.flyout_canvas = Canvas::new(&self.gfx, w, h, bar.scale).ok();
+        self.drop_layer();
+        // The mouse goes through the layer, to the window.
+        let (class, style, through) = (w!("STATIC"), WS_CHILD | WS_VISIBLE, WS_EX_LAYERED | WS_EX_TRANSPARENT);
+        let layer =
+            unsafe { CreateWindowExW(through, class, None, style, 0, 0, w, h, Some(self.flyout), None, None, None) };
+        self.layer = layer.ok();
         // "15 min ago" and the end time may have gone stale while the window was closed.
         self.view = self.compute();
+        self.height = Tween::at(self.page_height());
+        self.anchor = self.widget_center;
         self.open.go(1.0, OPEN_MS);
-        self.place_flyout();
         self.paint_flyout();
+        self.place_flyout();
         self.paint_widget();
         unsafe {
             let _ = KillTimer(Some(self.hub), TIMER_AUTOCLOSE);
@@ -682,6 +710,12 @@ impl App {
             }
         }
         self.paint_flyout();
+    }
+
+    fn drop_layer(&mut self) {
+        if let Some(layer) = self.layer.take() {
+            let _ = unsafe { DestroyWindow(layer) };
+        }
     }
 
     fn close_flyout(&mut self) {
@@ -694,22 +728,38 @@ impl App {
     }
 
     fn flyout_size(&self, scale: f32) -> (i32, i32) {
-        ((ui::FLYOUT.0 * scale).round() as i32, (ui::FLYOUT.1 * scale).round() as i32)
+        ((ui::WIDTH * scale).round() as i32, (self.height.value() * scale).round() as i32)
+    }
+
+    /// How tall the window has to be for the page that is open.
+    fn page_height(&self) -> f32 {
+        match self.page {
+            Page::Usage if self.view.usage.is_some() => ui::USAGE_HEIGHT,
+            Page::Main | Page::Usage => ui::main_height(&self.view),
+            Page::Settings => ui::settings_height(self.updater.is_some()),
+            Page::Widget => ui::WIDGET_HEIGHT,
+            Page::Languages => ui::LANGUAGES_HEIGHT,
+        }
     }
 
     /// The window slides out from behind the taskbar: in the z-order it stands right below it.
-    fn place_flyout(&self) {
+    fn place_flyout(&mut self) {
         let Some(bar) = self.taskbar else { return };
-        let (w, h) = self.flyout_size(bar.scale);
+        self.size = self.flyout_size(bar.scale);
+        let (w, h) = self.size;
         let margin = (FLYOUT_MARGIN * bar.scale) as i32;
-        let (x, y) = bar.place((w, h), self.widget_center, margin, 1.0 - self.open.value());
+        let (x, y) = bar.place((w, h), self.anchor, margin, 1.0 - self.open.value());
         // ShowWindow would raise the window to the very top, and this way it never covers a game.
         let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
         let _ = unsafe { SetWindowPos(self.flyout, Some(bar.window), x, y, w, h, flags) };
     }
 
     fn paint_flyout(&mut self) {
+        let height = self.page_height();
         let Some(canvas) = &mut self.flyout_canvas else { return };
+        self.height.go(height, PAGE_MS);
+        // Whole pixels, the same as the window gets.
+        let height = (self.height.value() * canvas.scale).round() / canvas.scale;
         let turn = self.turn.value();
         // Both pages slide the same way: a deeper one comes from the right and leaves to the right.
         let side = if self.page.depth() > self.before.depth() { 28.0 } else { -28.0 };
@@ -723,13 +773,15 @@ impl App {
         let name = self.headset.as_ref().map_or("", |h| h.name.as_str());
         let mut hits = Vec::new();
         let theme = if self.backdrop { self.theme } else { self.theme.solid() };
+        let sheet = ui::Sheet { theme: &theme, pointer: self.pointer, height };
         canvas.paint(theme.sheet, |c| {
             let settings = &self.store.settings;
             let draw = |c: &mut Canvas, page| match (page, &self.view.usage) {
-                (Page::Usage, Some(usage)) => ui::usage_page(c, usage, &theme, self.pointer, self.bars.value()),
-                (Page::Main | Page::Usage, _) => ui::main_page(c, &self.view, &theme, name, self.pointer),
-                (Page::Settings, _) => ui::settings_page(c, settings, on, notes, &theme, self.pointer),
-                (Page::Languages, _) => ui::language_page(c, settings, &theme, self.pointer),
+                (Page::Usage, Some(usage)) => ui::usage_page(c, sheet, usage, self.bars.value()),
+                (Page::Main | Page::Usage, _) => ui::main_page(c, sheet, &self.view, name),
+                (Page::Settings, _) => ui::settings_page(c, sheet, settings, on, notes),
+                (Page::Widget, _) => ui::widget_page(c, sheet, settings, on),
+                (Page::Languages, _) => ui::language_page(c, sheet, settings),
             };
             if turn < 1.0 {
                 (c.opacity, c.shift) = (1.0 - turn, -side * turn);
@@ -739,10 +791,11 @@ impl App {
             hits = draw(c, self.page);
         });
         self.hits = hits;
-        unsafe {
-            let dc = GetDC(Some(self.flyout));
-            canvas.blit(dc);
-            ReleaseDC(Some(self.flyout), dc);
+        if let Some(layer) = self.layer {
+            let _ = canvas.present_layered(layer);
+        }
+        if self.size != self.flyout_size(self.taskbar.map_or(1.0, |b| b.scale)) {
+            self.place_flyout();
         }
     }
 
@@ -757,7 +810,7 @@ impl App {
     fn moving(&self) -> Moving {
         Moving {
             window: self.open.running(),
-            page: self.turn.running() || self.bars.running() || self.toggles.iter().any(Tween::running),
+            page: [self.turn, self.height, self.bars].iter().chain(&self.toggles).any(Tween::running),
             widget: self.widget_hover.running(),
         }
     }
@@ -769,6 +822,7 @@ impl App {
         if self.open.target() == 0.0 && !now.window && self.flyout_canvas.is_some() {
             let _ = unsafe { ShowWindow(self.flyout, SW_HIDE) };
             self.flyout_canvas = None;
+            self.drop_layer();
             self.gfx.forget();
         }
         if self.flyout_canvas.is_some() {
@@ -791,6 +845,7 @@ impl App {
         match action {
             Action::OpenSettings => return self.turn_page(Page::Settings),
             Action::OpenLanguages => return self.turn_page(Page::Languages),
+            Action::OpenWidget => return self.turn_page(Page::Widget),
             Action::OpenUsage => {
                 self.bars = Tween::at(0.0);
                 self.bars.go(1.0, BARS_MS);
@@ -812,9 +867,12 @@ impl App {
                 startup::set(!self.autostart);
                 self.autostart = startup::enabled();
             }
+            Action::Games(games) => s.games = games,
+            Action::Percents(percents) => s.percents = percents,
             Action::SecondLine(line) => s.second_line = line,
-            Action::Shorter => s.match_minutes = (s.match_minutes - 5).max(*MATCH_RANGE.start()),
-            Action::Longer => s.match_minutes = (s.match_minutes + 5).min(*MATCH_RANGE.end()),
+            Action::Corner(corner) => s.corner = corner,
+            Action::Shorter => s.change_enough(-5),
+            Action::Longer => s.change_enough(5),
             Action::Signal => s.signal = !s.signal,
             Action::AutoUpdate => {
                 s.auto_update = !s.auto_update;
@@ -1098,15 +1156,6 @@ unsafe extern "system" fn widget_proc(window: HWND, msg: u32, wparam: WPARAM, lp
 
 unsafe extern "system" fn flyout_proc(window: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
-        WM_PAINT => {
-            let mut paint = PAINTSTRUCT::default();
-            unsafe {
-                let dc = BeginPaint(window, &mut paint);
-                with(|app| app.flyout_canvas.as_ref().map(|c| c.blit(dc)));
-                let _ = EndPaint(window, &paint);
-            }
-            return LRESULT(0);
-        }
         WM_ERASEBKGND => return LRESULT(1),
         // Only the compositor needs the frame: it takes no space and can't be dragged.
         WM_NCCALCSIZE => return LRESULT(0),

@@ -7,10 +7,10 @@ use budsbar::forecast::Forecast;
 use budsbar::gfx::{Canvas, Color, Gfx};
 use budsbar::lang::Lang;
 use budsbar::models::recognize;
-use budsbar::settings::{SecondLine, Seen, Settings};
+use budsbar::settings::{Percents, SecondLine, Seen, Settings};
 use budsbar::status::{Placement, Status, Unit};
 use budsbar::theme::Theme;
-use budsbar::ui::{Bar, Fit, Press};
+use budsbar::ui::{Bar, Fit, Pointer, Press, Sheet};
 use budsbar::view::{Looks, Waiting};
 use budsbar::{shell, ui, view};
 use shared::save;
@@ -55,8 +55,14 @@ fn main() -> windows::core::Result<()> {
         let suffix = if dark { "dark" } else { "light" };
         for (name, model_name, waiting, status) in &states {
             let model = recognize(model_name, 0, None).unwrap();
-            for (kind, line) in [("", SecondLine::Matches), ("-time", SecondLine::Time)] {
-                let settings = Settings { second_line: line, ..Default::default() };
+            let looks = [
+                ("", false, Percents::One, SecondLine::Time),
+                ("-games", true, Percents::One, SecondLine::Matches),
+                ("-both", false, Percents::Both, SecondLine::Time),
+                ("-bare", false, Percents::Nothing, SecondLine::Time),
+            ];
+            for (kind, games, percents, second_line) in looks {
+                let settings = Settings { games, percents, second_line, ..Default::default() };
                 let forecast = Forecast::new(model.hours, Default::default());
                 let v = view::build(&view::Input {
                     lang,
@@ -85,12 +91,11 @@ fn main() -> windows::core::Result<()> {
                         }
                     }
                 }
-                if kind.is_empty() {
-                    let mut c = flyout(&gfx)?;
-                    c.paint(sheet, |c| {
-                        ui::main_page(c, &v, &theme, model_name, ui::Pointer::default());
-                    });
-                    save(&c, &dir, &format!("flyout-{name}-{suffix}"));
+                if kind.is_empty() || games {
+                    let height = ui::main_height(&v);
+                    let mut c = flyout(&gfx, height)?;
+                    c.paint(sheet, |c| drop(ui::main_page(c, on(&theme, Pointer::default(), height), &v, model_name)));
+                    save(&c, &dir, &format!("flyout-{name}{kind}-{suffix}"));
                 }
             }
         }
@@ -128,22 +133,29 @@ fn main() -> windows::core::Result<()> {
                 clock: 980.0,
                 tell: shell::time_of_day,
             });
-            let pointer = ui::Pointer { hover: band.map(ui::Action::Band), ..Default::default() };
-            let mut c = flyout(&gfx)?;
-            c.paint(sheet, |c| drop(ui::usage_page(c, v.usage.as_ref().unwrap(), &theme, pointer, grow)));
+            let pointer = Pointer { hover: band.map(ui::Action::Band), ..Default::default() };
+            let mut c = flyout(&gfx, ui::USAGE_HEIGHT)?;
+            let page = on(&theme, pointer, ui::USAGE_HEIGHT);
+            c.paint(sheet, |c| drop(ui::usage_page(c, page, v.usage.as_ref().unwrap(), grow)));
             save(&c, &dir, &format!("flyout-usage-{name}-{suffix}"));
         }
-        let mut c = flyout(&gfx)?;
-        let on = ui::Toggles { signal: 1.0, autostart: 1.0, update: Some(1.0), hide: 0.0 };
-        let pointer =
-            ui::Pointer { hover: Some(ui::Action::Longer), focus: Some(ui::Action::Autostart), pressed: false };
-        c.paint(sheet, |c| {
-            ui::settings_page(c, &Settings::default(), on, ui::Notes::default(), &theme, pointer);
-        });
-        save(&c, &dir, &format!("flyout-settings-{suffix}"));
-        let mut c = flyout(&gfx)?;
-        let pointer = ui::Pointer { hover: Some(ui::Action::Language(Lang::find("ja"))), ..Default::default() };
-        c.paint(sheet, |c| drop(ui::language_page(c, &Settings::default(), &theme, pointer)));
+        let toggles = ui::Toggles { signal: 1.0, autostart: 1.0, update: Some(1.0), hide: 0.0 };
+        let pointer = Pointer { hover: Some(ui::Action::Longer), focus: Some(ui::Action::Autostart), pressed: false };
+        for (name, games) in [("", false), ("-games", true)] {
+            let settings = Settings { games, ..Default::default() };
+            let mut c = flyout(&gfx, ui::TALLEST)?;
+            let page = on(&theme, pointer, ui::TALLEST);
+            c.paint(sheet, |c| drop(ui::settings_page(c, page, &settings, toggles, ui::Notes::default())));
+            save(&c, &dir, &format!("flyout-settings{name}-{suffix}"));
+            let mut c = flyout(&gfx, ui::WIDGET_HEIGHT)?;
+            let page = on(&theme, Pointer::default(), ui::WIDGET_HEIGHT);
+            c.paint(sheet, |c| drop(ui::widget_page(c, page, &settings, toggles)));
+            save(&c, &dir, &format!("flyout-widget{name}-{suffix}"));
+        }
+        let mut c = flyout(&gfx, ui::LANGUAGES_HEIGHT)?;
+        let pointer = Pointer { hover: Some(ui::Action::Language(Lang::find("ja"))), ..Default::default() };
+        let page = on(&theme, pointer, ui::LANGUAGES_HEIGHT);
+        c.paint(sheet, |c| drop(ui::language_page(c, page, &Settings::default())));
         save(&c, &dir, &format!("flyout-languages-{suffix}"));
     }
     // The "Night sky" contrast theme from Windows 11.
@@ -167,20 +179,24 @@ fn main() -> windows::core::Result<()> {
         clock: 980.0,
         tell: shell::time_of_day,
     });
-    let mut c = flyout(&gfx)?;
-    c.paint(theme.sheet, |c| drop(ui::main_page(c, &v, &theme, MINE, ui::Pointer::default())));
+    let height = ui::main_height(&v);
+    let mut c = flyout(&gfx, height)?;
+    c.paint(theme.sheet, |c| drop(ui::main_page(c, on(&theme, Pointer::default(), height), &v, MINE)));
     save(&c, &dir, "flyout-main-contrast");
-    let mut c = flyout(&gfx)?;
-    let on = ui::Toggles { signal: 1.0, ..Default::default() };
-    let pointer = ui::Pointer { hover: Some(ui::Action::Longer), ..Default::default() };
-    c.paint(theme.sheet, |c| {
-        drop(ui::settings_page(c, &settings, on, ui::Notes { copied: false, newer: Some("0.5.0") }, &theme, pointer))
-    });
+    let mut c = flyout(&gfx, ui::TALLEST)?;
+    let toggles = ui::Toggles { signal: 1.0, update: Some(0.0), ..Default::default() };
+    let page = on(&theme, Pointer { hover: Some(ui::Action::Longer), ..Default::default() }, ui::TALLEST);
+    let notes = ui::Notes { copied: false, newer: Some("0.5.0") };
+    c.paint(theme.sheet, |c| drop(ui::settings_page(c, page, &settings, toggles, notes)));
     save(&c, &dir, "flyout-settings-contrast");
     Ok(())
 }
 
-fn flyout(gfx: &Gfx) -> windows::core::Result<Canvas> {
+fn on(theme: &Theme, pointer: Pointer, height: f32) -> Sheet<'_> {
+    Sheet { theme, pointer, height }
+}
+
+fn flyout(gfx: &Gfx, height: f32) -> windows::core::Result<Canvas> {
     let scale = 1.5;
-    Canvas::new(gfx, (ui::FLYOUT.0 * scale) as i32, (ui::FLYOUT.1 * scale) as i32, scale)
+    Canvas::new(gfx, (ui::WIDTH * scale) as i32, (height * scale) as i32, scale)
 }

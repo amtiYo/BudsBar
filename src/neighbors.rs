@@ -137,6 +137,33 @@ pub fn slot(buttons: &[Button], tray_at: i32, lengths: &[i32], margin: i32) -> (
     (lengths.len() - 1, tray_at)
 }
 
+/// The same for the other end of the taskbar. When the apps stand in the middle, it is the corner or the room
+/// after the weather. When they begin at the edge, it is right after them, with `spare` left for one more
+/// button: otherwise a new window would show up under the widget.
+pub fn far_slot(buttons: &[Button], tray_at: i32, lengths: &[i32], margin: i32, spare: i32) -> (usize, i32) {
+    let apps = || buttons.iter().filter(|b| b.app);
+    let (Some(first), Some(last)) = (apps().map(|b| b.start).min(), apps().map(|b| b.end).max()) else {
+        return slot(buttons, tray_at, lengths, margin);
+    };
+    for (fit, length) in lengths.iter().enumerate() {
+        let mut from = 0;
+        for button in buttons.iter().filter(|b| b.start <= first) {
+            if button.start - from >= length + 2 * margin {
+                return (fit, from + margin + length);
+            }
+            from = from.max(button.end);
+        }
+    }
+    let from = last + spare;
+    let until = buttons.iter().map(|b| b.start).filter(|start| *start >= last).fold(tray_at, i32::min);
+    let by_clock = slot(buttons, tray_at, lengths, margin);
+    // When there is little room, both ends are the same place, and the one that shows more wins.
+    match lengths.iter().position(|length| until - from >= length + margin) {
+        Some(fit) if until < tray_at || fit <= by_clock.0 => (fit, from + lengths[fit]),
+        _ => by_clock,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,6 +190,23 @@ mod tests {
         // It is tight to the left of the weather, but there is a gap between it and the clock.
         let weather = button(1340, 1500, false);
         assert_eq!(slot(&[button(55, 1300, true), weather], 1583, &SIZES, 4), (1, 1583));
+    }
+
+    #[test]
+    fn far_end_is_the_corner_or_right_after_the_apps() {
+        let at = |buttons: &[Button]| far_slot(buttons, 1583, &SIZES, 4, 44);
+        // The apps are in the middle.
+        let middle = |start| [button(start, start + 55, false), button(start + 55, 1100, true)];
+        assert_eq!(at(&middle(600)), (0, 104));
+        assert_eq!(at(&middle(90)), (1, 74));
+        // The weather is in the corner already.
+        let [start, app] = middle(600);
+        assert_eq!(at(&[button(0, 180, false), start, app]), (0, 284));
+        // The apps begin at the edge.
+        assert_eq!(at(&[button(0, 55, false), button(55, 495, true)]), (0, 639));
+        assert_eq!(at(&[button(0, 55, false), button(55, 495, true), button(620, 700, false)]), (1, 609));
+        assert_eq!(at(&[button(0, 55, false), button(55, 1470, true)]), (0, 1583), "more fits by the clock");
+        assert_eq!(at(&[]), (0, 1583));
     }
 
     #[test]

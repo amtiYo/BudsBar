@@ -1,16 +1,18 @@
-//! A quiet signal of two notes. No file is needed: the sound is built in memory.
+//! A short signal: two notes, twice. No file is needed: the sound is built in memory.
 
 use std::sync::OnceLock;
 use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
 use windows::core::PCWSTR;
 
 const RATE: u32 = 44_100;
-/// Bluetooth doesn't wake at once, without silence at the start the first note gets lost.
-const LEAD_IN: f32 = 0.25;
-const VOLUME: f32 = 0.14;
-/// Frequency and start time of each note: E and B, going down.
-const NOTES: [(f32, f32); 2] = [(659.26, 0.0), (493.88, 0.17)];
-const LENGTH: f32 = 0.9;
+/// Bluetooth doesn't wake at once, without silence at the start the first notes get lost.
+const LEAD_IN: f32 = 0.6;
+/// About 10 dB above the notifications of Windows: it has to get through the sound of a game.
+const VOLUME: f32 = 0.3;
+/// Frequency and start time of each note: E and B, going down. The ear is more sensitive up here,
+/// and there is less of a game in the way. The second time is for those who missed the first one.
+const NOTES: [(f32, f32); 4] = [(1318.51, 0.0), (987.77, 0.17), (1318.51, 0.75), (987.77, 0.92)];
+const LENGTH: f32 = 2.2;
 
 pub fn play() {
     static WAV: OnceLock<Vec<u8>> = OnceLock::new();
@@ -44,7 +46,7 @@ fn render() -> Vec<u8> {
             .filter(|(_, start)| t >= *start)
             .map(|(freq, start)| {
                 let t = t - start;
-                let envelope = (t / 0.008).min(1.0) * (-t * 7.0).exp();
+                let envelope = (t / 0.008).min(1.0) * (-t * 5.0).exp();
                 let phase = std::f32::consts::TAU * freq * t;
                 (phase.sin() + 0.18 * (2.0 * phase).sin()) * envelope
             })
@@ -59,11 +61,11 @@ fn render() -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn wav_is_consistent_and_quiet() {
+    fn wav_is_consistent_and_never_clips() {
         let wav = super::render();
         let size = u32::from_le_bytes(wav[4..8].try_into().unwrap()) as usize;
         assert_eq!(size + 8, wav.len());
         let peak = wav[44..].chunks(2).map(|b| i16::from_le_bytes([b[0], b[1]]).unsigned_abs()).max().unwrap();
-        assert!((2_000..9_000).contains(&peak), "{peak}");
+        assert!((9_000..20_000).contains(&peak), "{peak}");
     }
 }

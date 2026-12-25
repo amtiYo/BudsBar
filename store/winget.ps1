@@ -1,4 +1,4 @@
-﻿# Writes the winget manifests of a published release into dist\winget. Send that folder to microsoft/winget-pkgs.
+# Writes the winget manifests of a published release into dist\winget. Send that folder to microsoft/winget-pkgs.
 #   ./store/winget.ps1 -Version 0.4.0
 param([Parameter(Mandatory)][string]$Version)
 $ErrorActionPreference = 'Stop'
@@ -39,7 +39,7 @@ PackageUrl: $repository
 License: MIT
 LicenseUrl: $repository/blob/main/LICENSE
 ShortDescription: Headphone battery on the Windows 11 taskbar
-Description: Shows the charge of Galaxy Buds, AirPods and other Bluetooth headphones on the taskbar, the time left and how many games it is enough for.
+Description: Shows the charge of Galaxy Buds, AirPods and other Bluetooth headphones on the taskbar and the time left.
 Tags:
 - airpods
 - battery

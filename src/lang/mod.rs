@@ -161,6 +161,8 @@ texts! {
     charge_now: Line,
 
     // Window title.
+    /// For those who count in time.
+    time_left: Line,
     enough_for_one: Line,
     enough: Forms,
     not_enough: Line,
@@ -179,6 +181,15 @@ texts! {
     already_for_one: Line,
     already: Forms,
     not_yet: Line,
+    // The same line when nobody counts games.
+    until: Line,
+    /// While the forecast is still rough.
+    until_about: Line,
+    charge_by: Line,
+    /// While charging.
+    already_time: Line,
+    /// Over-ear headphones last for days, and a time of day would say nothing.
+    full_charge: Line,
 
     // No charge to show.
     connecting: Line,
@@ -216,11 +227,24 @@ texts! {
 
     // Settings.
     settings: Line,
+    widget: Line,
+    /// Followed by `show_time` and `show_games`.
+    count_in: Line,
+    /// Followed by a number of minutes.
+    warn_at: Line,
+    /// Followed by `show_one`, `show_both` and `show_nothing`: which earbud the number is about.
+    percents: Line,
+    show_one: Line,
+    show_both: Line,
     second_line: Line,
     show_games: Line,
     show_time: Line,
     show_nothing: Line,
     game_length: Line,
+    /// The place of the widget on the taskbar, followed by the next two.
+    position: Line,
+    on_the_left: Line,
+    by_the_clock: Line,
     low_sound: Line,
     autostart: Line,
     auto_update: Line,

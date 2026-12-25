@@ -3,7 +3,7 @@
 use crate::forecast::{BANDS, Curve, Estimate, Forecast, Stretch};
 use crate::lang::{Lang, fill};
 use crate::models::{CaseShape, Form};
-use crate::settings::{SecondLine, Seen, Settings};
+use crate::settings::{Percents, SecondLine, Seen, Settings};
 use crate::status::{Charge, LEFT, Placement, RIGHT, Status, Unit, WHOLE};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,7 +13,7 @@ pub enum Level {
     Charging,
     /// Taken off with enough charge: time stands still, nothing to do.
     Resting,
-    /// Enough for two games or more.
+    /// Enough for two games or more, or for twice the time of the warning.
     Good,
     /// Enough for one.
     LastMatch,
@@ -57,22 +57,22 @@ pub struct Part {
     pub idle: bool,
 }
 
-/// The bar, measured in games. It can't be cut by percentage: a battery drains unevenly,
-/// so the pieces would differ in length although each one means one game.
+/// The bar, measured in games or in hours. It can't be cut by percentage: a battery drains unevenly,
+/// so the pieces would differ in length although each one means the same.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Gauge {
-    /// How many whole games a full charge lasts.
+    /// How many whole games or hours a full charge lasts.
     pub cells: u32,
-    /// Games left now, with a fraction. Never more than `cells`.
+    /// How many are left now, with a fraction. Never more than `cells`.
     pub left: f32,
 }
 
 impl Gauge {
-    fn new(minutes: f32, full_minutes: f32, match_minutes: f32) -> Self {
-        let cells = Forecast::matches(full_minutes, match_minutes).max(1);
+    fn new(minutes: f32, full_minutes: f32, piece: f32) -> Self {
+        let cells = Forecast::matches(full_minutes, piece).max(1);
         // The bar has exactly as many whole pieces as the title has games.
-        let whole = Forecast::matches(minutes, match_minutes) as f32;
-        Self { cells, left: (minutes / match_minutes).max(whole).min(cells as f32) }
+        let whole = Forecast::matches(minutes, piece) as f32;
+        Self { cells, left: (minutes / piece).max(whole).min(cells as f32) }
     }
 }
 
@@ -85,6 +85,8 @@ pub struct View {
     pub percent: Option<u8>,
     /// At least one earbud is in: there is someone to hear the signal.
     pub worn: bool,
+    /// The lines on the widget. There is always `percent` for those who can't see them.
+    pub first: Option<String>,
     pub second: Option<String>,
     pub title: String,
     pub detail: String,
@@ -208,8 +210,8 @@ pub fn build(input: &Input) -> View {
     };
 
     let lang = input.lang;
-    let match_minutes = input.settings.match_minutes as f32;
-    let matches = Forecast::matches(estimate.minutes, match_minutes);
+    let settings = input.settings;
+    let matches = Forecast::matches(estimate.minutes, settings.enough_minutes() as f32);
     let doing = Doing::of(status);
     let any_worn = doing == Doing::Playing;
     // Low charge matters for headphones on the desk too: it is the best time to charge them.
@@ -232,22 +234,37 @@ pub fn build(input: &Input) -> View {
         .map(|u| (u.percent as f32 / 100.0, u.present() && (u.worn() || !any_worn && level != Level::Resting))),
         percent: Some(estimate.percent),
         worn: any_worn,
+        first: match (settings.percents, status.charge) {
+            (Percents::Nothing, _) => None,
+            (Percents::Both, Charge::Pair([left, right])) if left.present() && right.present() => {
+                Some(lang.percent(format!("{} · {}", left.percent, right.percent)))
+            }
+            _ => Some(lang.percent(estimate.percent)),
+        },
         // The gray icon already says that they are off, no need to write it.
-        second: match input.settings.second_line {
+        second: match settings.second() {
+            SecondLine::Nothing => None,
             _ if doing == Doing::Charging => Some(lang.charging_short.into()),
             SecondLine::Matches if matches == 0 => Some(lang.charge_now.into()),
             SecondLine::Matches => Some(lang.count(lang.games, matches)),
             SecondLine::Time => Some(lang.duration_short(estimate.minutes)),
-            SecondLine::Nothing => None,
         },
         title: match doing {
             Doing::Charging => lang.charging.into(),
             Doing::Off => lang.taken_off.into(),
             Doing::InCase => lang.in_case.into(),
-            Doing::Playing => enough(matches, lang),
+            Doing::Playing if settings.games => enough(matches, lang),
+            Doing::Playing => fill(lang.time_left, [("time", &lang.duration(estimate.minutes))]),
         },
-        detail: lang.sentence(detail(&estimate, matches, doing, input)),
-        gauge: Some(Gauge::new(estimate.minutes, input.forecast.full_minutes(estimate.side), match_minutes)),
+        detail: lang.sentence(match settings.games {
+            true => detail(&estimate, matches, doing, input),
+            false => detail_in_time(&estimate, matches, doing, input),
+        }),
+        gauge: Some(Gauge::new(
+            estimate.minutes,
+            input.forecast.full_minutes(estimate.side),
+            if settings.games { settings.match_minutes as f32 } else { 60.0 },
+        )),
         parts: parts(status, input),
         footer: fill(drain, [("rate", &about(rate(estimate.rate, lang), &estimate, lang))]),
         usage: Some(Usage::new(input.forecast, input.status, lang)),
@@ -299,6 +316,7 @@ fn waiting(input: &Input) -> View {
         buds: [(0.0, false); 2],
         percent: None,
         worn: false,
+        first: None,
         second: None,
         title: title.into(),
         detail,
@@ -337,11 +355,38 @@ fn detail(e: &Estimate, matches: u32, doing: Doing, input: &Input) -> String {
         (Doing::Playing, 0) => fill(lang.charge_soon, [("time", &exact)]),
         // Over-ear headphones last a day and longer, a time of day would only confuse.
         (Doing::Playing, _) if e.minutes >= 12.0 * 60.0 => fill(lang.left, [("time", &time)]),
+        (Doing::Playing, _) => fill(lang.left_until, [("time", &time), ("clock", &end(e, input))]),
+    }
+}
+
+/// The same for those who don't count in games. The title of playing headphones already tells the time.
+fn detail_in_time(e: &Estimate, matches: u32, doing: Doing, input: &Input) -> String {
+    let lang = input.lang;
+    let exact = lang.duration(e.minutes);
+    let time = about(exact.clone(), e, lang);
+    match (doing, matches) {
+        (Doing::Charging, _) => fill(lang.already_time, [("time", &time)]),
+        (Doing::Off, 0) => fill(lang.charge_soon, [("time", &exact)]),
+        (Doing::Off | Doing::InCase, _) => fill(lang.left, [("time", &time)]),
+        // Over-ear headphones last a day and longer, a time of day would only confuse.
+        (Doing::Playing, _) if e.minutes >= 12.0 * 60.0 => {
+            let full = lang.duration(input.forecast.full_minutes(e.side));
+            fill(lang.full_charge, [("time", &about(full, e, lang))])
+        }
         (Doing::Playing, _) => {
-            let end = (input.clock + e.minutes) as u32 % (24 * 60);
-            fill(lang.left_until, [("time", &time), ("clock", &(input.tell)(end))])
+            let text = match matches {
+                0 => lang.charge_by,
+                _ if e.trusted => lang.until,
+                _ => lang.until_about,
+            };
+            fill(text, [("clock", &end(e, input))])
         }
     }
+}
+
+/// The time of day when the charge runs out.
+fn end(e: &Estimate, input: &Input) -> String {
+    (input.tell)((input.clock + e.minutes) as u32 % (24 * 60))
 }
 
 fn parts(status: &Status, input: &Input) -> Vec<Part> {
@@ -399,6 +444,10 @@ mod tests {
     }
 
     fn show_in(lang: Lang, status: &Status, forecast: &Forecast, looks: Looks) -> View {
+        show_with(lang, status, forecast, looks, &Settings { games: true, ..Default::default() })
+    }
+
+    fn show_with(lang: Lang, status: &Status, forecast: &Forecast, looks: Looks, settings: &Settings) -> View {
         build(&Input {
             lang,
             looks,
@@ -408,7 +457,7 @@ mod tests {
             case: Some(64),
             last_seen: None,
             forecast,
-            settings: &Settings::default(),
+            settings,
             now: 0.0,
             clock: 16.0 * 60.0 + 20.0,
             tell,
@@ -443,6 +492,51 @@ mod tests {
     }
 
     #[test]
+    fn counts_in_time() {
+        let forecast = Forecast::default();
+        let show = |status: &Status| show_with(Lang::ENGLISH, status, &forecast, LOOKS, &Settings::default());
+        let say = |status: &Status| {
+            let v = show(status);
+            (v.level, v.title, v.detail, v.second.unwrap())
+        };
+        let line = |level, title: &str, detail: &str, second: &str| (level, title.into(), detail.into(), second.into());
+        // 20% an hour: five hours in a full charge, five pieces of the bar.
+        let status = Status::pair(bud(61), bud(90), None);
+        assert_eq!(say(&status), line(Level::Good, "3 h 3 min left", "Until about 19:23", "3 h 3 m"));
+        let gauge = show(&status).gauge.unwrap();
+        assert_eq!((gauge.cells, (gauge.left * 60.0).round()), (5, 183.0));
+        // It warns half an hour before the end, and gets yellow an hour before it.
+        let low = |percent| Status::pair(bud(percent), bud(percent), None);
+        assert_eq!(say(&low(18)).0, Level::LastMatch);
+        let detail = "Better charge now, lasts until 16:47";
+        assert_eq!(say(&low(9)), line(Level::Low, "27 min left", detail, "27 min"));
+
+        let both = |unit| Status::pair(unit, unit, None);
+        let off = |percent| both(placed(percent, Placement::Out, false));
+        assert_eq!(say(&off(61)), line(Level::Resting, "Taken off", "About 3 h 3 min left", "3 h 3 m"));
+        assert_eq!(say(&off(9)).2, "27 min left, better charge now");
+        let filling = both(placed(40, Placement::InCase, true));
+        assert_eq!(say(&filling).2, "About 2 h of charge already");
+    }
+
+    #[test]
+    fn widget_shows_the_chosen_percentages() {
+        let show = |status: &Status, percents| {
+            let settings = Settings { percents, ..Default::default() };
+            let v = show_with(Lang::ENGLISH, status, &Forecast::default(), LOOKS, &settings);
+            (v.first, v.percent)
+        };
+        let pair = Status::pair(bud(61), bud(90), None);
+        assert_eq!(show(&pair, Percents::One), (Some("61%".into()), Some(61)));
+        assert_eq!(show(&pair, Percents::Both), (Some("61 · 90%".into()), Some(61)));
+        assert_eq!(show(&pair, Percents::Nothing), (None, Some(61)));
+        // There is nothing to put on the other side of the dot.
+        assert_eq!(show(&Status::whole(70), Percents::Both).0, Some("70%".into()));
+        let gone = Unit { placement: Placement::Offline, ..bud(0) };
+        assert_eq!(show(&Status::pair(bud(61), gone, None), Percents::Both).0, Some("61%".into()));
+    }
+
+    #[test]
     fn every_language_builds_whole_sentences() {
         let status = Status::pair(bud(61), bud(90), None);
         let say = |tag| {
@@ -461,6 +555,9 @@ mod tests {
         for lang in Lang::all() {
             let v = show_in(lang, &status, &Forecast::default(), LOOKS);
             let texts = [v.title, v.detail, v.footer, v.second.unwrap(), Usage::range(Some(3), lang)];
+            assert!(texts.iter().all(|t| !t.contains(['{', '}'])), "{}: {texts:?}", lang.tag);
+            let v = show_with(lang, &status, &Forecast::default(), LOOKS, &Settings::default());
+            let texts = [v.title, v.detail, v.second.unwrap()];
             assert!(texts.iter().all(|t| !t.contains(['{', '}'])), "{}: {texts:?}", lang.tag);
         }
     }
@@ -545,7 +642,7 @@ mod tests {
     #[test]
     fn end_time_stands_still_while_minutes_go() {
         let forecast = Forecast::default();
-        let settings = Settings::default();
+        let settings = Settings { games: true, ..Default::default() };
         let status = Status::pair(bud(50), bud(50), None);
         let detail = |minutes, clock| {
             let estimate = Estimate { percent: 50, minutes, rate: 25.0, trusted: true, side: 0 };

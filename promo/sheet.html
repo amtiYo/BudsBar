@@ -27,9 +27,9 @@
   .states { width: 400px; display: flex; flex-direction: column; justify-content: space-between; }
   .states img { height: 153.6px; align-self: start; }
 
-  .taskbar { background: var(--taskbar); height: 127px; padding: 0 var(--margin); display: flex; align-items: center; justify-content: space-between; }
-  .taskbar img { height: 127.5px; margin-left: 335px; }
-  .taskbar time { font-size: 30px; line-height: 1.35; text-align: right; }
+  .taskbar { background: var(--taskbar); height: 127px; position: relative; }
+  /* Right under the middle of the window. */
+  .taskbar img { height: 127px; position: absolute; left: calc(var(--margin) + 450px); transform: translateX(-50%); }
 
   .field { background: var(--field); color: #1b1b1b; padding: 88px var(--margin) 84px; display: grid; grid-template-columns: 1fr 680px; column-gap: 80px; }
   .field .window { width: 680px; border-radius: 16px; outline-color: #d2d2d9; }
@@ -39,23 +39,22 @@
 </style>
 
 <header>
-  <h1>Хватит ли наушников на&nbsp;ещё одну игру?</h1>
-  <p>BudsBar показывает заряд наушников на панели задач Windows 11.<br>Один файл меньше мегабайта, устанавливать не надо.</p>
+  <h1>Заряд наушников на&nbsp;панели задач</h1>
+  <p>BudsBar для Windows 11 показывает проценты и сколько осталось времени.<br>Один файл меньше мегабайта, устанавливать не надо.</p>
 </header>
 
 <section class="live">
-  <img class="window" src="img/ru/window.png" alt="Окно BudsBar: хватит на одну игру">
+  <img class="window" src="img/ru/home.png" alt="Окно BudsBar: осталось 4 часа">
   <div class="states">
-    <img src="img/ru/full.png" alt="98%, 8 игр">
-    <img src="img/ru/time.png" alt="66%, осталось 4 часа">
-    <img src="img/ru/last.png" alt="29%, 1 игра">
-    <img src="img/ru/low.png" alt="12%, заряди">
+    <img src="img/ru/full.png" alt="97%, осталось 5 часов">
+    <img src="img/ru/both.png" alt="66 и 64%">
+    <img src="img/ru/games.png" alt="64%, 5 игр">
+    <img src="img/ru/low.png" alt="12%, осталось 12 минут">
     <img src="img/ru/charging.png" alt="38%, заряжаются">
   </div>
 </section>
 <div class="taskbar">
-  <img src="img/ru/taskbar.png" alt="Виджет на панели задач">
-  <time>21:40<br>24.12.2026</time>
+  <img src="img/ru/home-bar.png" alt="Виджет на панели задач">
 </div>
 
 <section class="field">

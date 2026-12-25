@@ -510,10 +510,6 @@ impl Canvas {
         }
     }
 
-    pub fn blit(&self, to: HDC) {
-        let _ = unsafe { BitBlt(to, 0, 0, self.width, self.height, Some(self.dc), 0, 0, SRCCOPY) };
-    }
-
     /// BGRA pixels with premultiplied alpha, rows from the top down.
     pub fn pixels(&self) -> &[u8] {
         unsafe { std::slice::from_raw_parts(self.bits, (self.width * self.height * 4) as usize) }

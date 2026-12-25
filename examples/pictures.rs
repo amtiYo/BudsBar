@@ -4,13 +4,13 @@
 mod shared;
 
 use budsbar::forecast::Forecast;
-use budsbar::gfx::{Align, Canvas, Color, Font, Gfx, Rect};
+use budsbar::gfx::{Canvas, Color, Gfx, Rect};
 use budsbar::lang::Lang;
 use budsbar::models::recognize;
-use budsbar::settings::{SecondLine, Settings, parse_curve};
+use budsbar::settings::{Percents, Settings, parse_curve};
 use budsbar::status::{Placement, Status, Unit};
 use budsbar::theme::Theme;
-use budsbar::ui::{self, Bar, Fit, Notes, Pointer, Press, Toggles};
+use budsbar::ui::{self, Bar, Fit, Notes, Pointer, Press, Sheet, Toggles};
 use budsbar::view::{self, Looks, View, Waiting};
 use shared::Picture;
 use std::path::PathBuf;
@@ -48,7 +48,7 @@ fn main() -> Result<()> {
             let path = |name: &str| -> PathBuf {
                 format!("docs/images/{tag}/{name}-{}.png", if dark { "dark" } else { "light" }).into()
             };
-            set.corner()?.save(&path("hero"))?;
+            set.hero()?.save(&path("hero"))?;
             set.windows()?.save(&path("windows"))?;
             set.states()?.save(&path("states"))?;
         }
@@ -62,7 +62,7 @@ fn pair(left: u8, right: u8, placement: Placement) -> Status {
 }
 
 impl Set {
-    fn view(&self, name: &str, status: Status, second_line: SecondLine) -> View {
+    fn view(&self, name: &str, status: Status, settings: &Settings) -> View {
         let model = recognize(name, 0, None).unwrap();
         let forecast = Forecast::new(model.hours, [LEFT, RIGHT, ""].map(parse_curve));
         view::build(&view::Input {
@@ -74,7 +74,7 @@ impl Set {
             case: Some(64),
             last_seen: None,
             forecast: &forecast,
-            settings: &Settings { second_line, ..Default::default() },
+            settings,
             now: 0.0,
             clock: CLOCK,
             tell: |minutes| format!("{:02}:{:02}", minutes / 60, minutes % 60),
@@ -82,13 +82,13 @@ impl Set {
     }
 
     /// A window with rounded corners and a thin outline, like Windows draws them.
-    fn window(&self, scale: f32, draw: impl FnOnce(&mut Canvas)) -> Result<Picture> {
+    fn window(&self, scale: f32, height: f32, draw: impl FnOnce(&mut Canvas, Sheet)) -> Result<Picture> {
         let size = |v: f32| (v * scale).round() as i32;
-        let (w, h) = (size(ui::FLYOUT.0), size(ui::FLYOUT.1));
-        let whole = Rect::new(0.0, 0.0, ui::FLYOUT.0, ui::FLYOUT.1);
+        let (w, h) = (size(ui::WIDTH), size(height));
+        let whole = Rect::new(0.0, 0.0, ui::WIDTH, height);
         let mut c = Canvas::new(&self.gfx, w, h, scale)?;
         c.paint(self.window, |c| {
-            draw(c);
+            draw(c, Sheet { theme: &self.theme, pointer: Pointer::default(), height });
             c.stroke(whole, 8.0, 1.0, self.theme.text.fade(0.14));
         });
         let mut picture = Picture::from(&c);
@@ -106,44 +106,46 @@ impl Set {
         Ok(Picture::from(&c))
     }
 
-    /// The corner of the screen: the taskbar with the widget and the window above it.
-    fn corner(&self) -> Result<Picture> {
+    /// The widget on a piece of the taskbar and its window, one above the other.
+    fn hero(&self) -> Result<Picture> {
         const S: f32 = 2.5;
-        const SIZE: (f32, f32) = (440.0, 380.0);
+        const MARGIN: f32 = 28.0;
+        let view = self.view(MINE, pair(80, 78, Placement::Worn), &Settings::default());
+        let height = ui::main_height(&view);
+        let (w, h) = (ui::WIDTH + 2.0 * MARGIN, MARGIN + height + 12.0 + 48.0);
         let size = |v: f32| (v * S).round() as i32;
-        let bar = Rect::new(0.0, SIZE.1 - 48.0, SIZE.0, 48.0);
-        let mut c = Canvas::new(&self.gfx, size(SIZE.0), size(SIZE.1), S)?;
+        let bar = Rect::new(0.0, h - 48.0, w, 48.0);
+        let mut c = Canvas::new(&self.gfx, size(w), size(h), S)?;
         c.paint(self.field, |c| {
             c.fill(bar, 0.0, self.taskbar);
-            c.fill(Rect::new(0.0, bar.y, SIZE.0, 1.0), 0.0, self.theme.text.fade(0.08));
-            for (text, y) in [("21:40", 16.0), ("24.12.2026", 32.0)] {
-                c.text(text, Font::small(12.0), SIZE.0 - 16.0, bar.y + y, Align::Right, self.theme.text);
-            }
+            c.fill(Rect::new(0.0, bar.y, w, 1.0), 0.0, self.theme.text.fade(0.08));
         });
         let mut picture = Picture::from(&c);
-        let view = self.view(MINE, pair(78, 80, Placement::Worn), SecondLine::Matches);
+        let middle = |picture: &Picture, part: &Picture| (picture.width - part.width) / 2;
         let widget = self.widget(&view, S)?;
-        let right = picture.width - size(92.0) as usize;
-        picture.place(&widget, right - widget.width, size(bar.y) as usize);
-        let window = self.window(S, |c| drop(ui::main_page(c, &view, &self.theme, MINE, Pointer::default())))?;
-        let left = picture.width - window.width - size(12.0) as usize;
-        picture.place(&window, left, size(bar.y - 12.0) as usize - window.height);
-        c.paint(NOTHING, |c| c.fill(Rect::new(0.0, 0.0, SIZE.0, SIZE.1), 10.0, Color(1.0, 1.0, 1.0, 1.0)));
+        picture.place(&widget, middle(&picture, &widget), size(bar.y) as usize);
+        let window = self.window(S, height, |c, sheet| drop(ui::main_page(c, sheet, &view, MINE)))?;
+        picture.place(&window, middle(&picture, &window), size(MARGIN) as usize);
+        c.paint(NOTHING, |c| c.fill(Rect::new(0.0, 0.0, w, h), 10.0, Color(1.0, 1.0, 1.0, 1.0)));
         picture.cut_out(&c);
         Ok(picture)
     }
 
-    /// The chart, the last game and the settings side by side.
+    /// The chart, the settings and the same charge counted in games.
     fn windows(&self) -> Result<Picture> {
         const S: f32 = 1.7;
         const GAP: usize = 34;
-        let (t, none) = (&self.theme, Pointer::default());
-        let last = self.view(MINE, pair(27, 30, Placement::Worn), SecondLine::Matches);
+        let settings = Settings::default();
+        let games = Settings { games: true, ..Default::default() };
+        let view = self.view(MINE, pair(80, 78, Placement::Worn), &games);
         let on = Toggles { signal: 1.0, autostart: 1.0, update: Some(1.0), hide: 0.0 };
+        let usage = view.usage.as_ref().unwrap();
         let all = [
-            self.window(S, |c| drop(ui::usage_page(c, last.usage.as_ref().unwrap(), t, none, 1.0)))?,
-            self.window(S, |c| drop(ui::main_page(c, &last, t, MINE, none)))?,
-            self.window(S, |c| drop(ui::settings_page(c, &Settings::default(), on, Notes::default(), t, none)))?,
+            self.window(S, ui::USAGE_HEIGHT, |c, sheet| drop(ui::usage_page(c, sheet, usage, 1.0)))?,
+            self.window(S, ui::TALLEST, |c, sheet| {
+                drop(ui::settings_page(c, sheet, &settings, on, Notes::default()));
+            })?,
+            self.window(S, ui::main_height(&view), |c, sheet| drop(ui::main_page(c, sheet, &view, MINE)))?,
         ];
         Ok(row(&all, GAP))
     }
@@ -151,14 +153,16 @@ impl Set {
     /// What the widget looks like in different cases.
     fn states(&self) -> Result<Picture> {
         const S: f32 = 2.5;
-        use SecondLine::{Matches, Time};
+        let time = Settings::default();
+        let both = Settings { percents: Percents::Both, ..Default::default() };
+        let games = Settings { games: true, ..Default::default() };
         let states = [
-            self.view(MINE, pair(97, 98, Placement::Worn), Matches),
-            self.view("AirPods Pro", pair(60, 60, Placement::Worn), Time),
-            self.view("WH-1000XM5", Status::whole(70), Matches),
-            self.view(MINE, pair(27, 30, Placement::Worn), Matches),
-            self.view(MINE, pair(12, 14, Placement::Worn), Matches),
-            self.view(MINE, pair(38, 41, Placement::InCase), Matches),
+            self.view(MINE, pair(98, 97, Placement::Worn), &time),
+            self.view("AirPods Pro", pair(60, 70, Placement::Worn), &both),
+            self.view("WH-1000XM5", Status::whole(70), &time),
+            self.view(MINE, pair(66, 64, Placement::Worn), &games),
+            self.view(MINE, pair(14, 12, Placement::Worn), &time),
+            self.view(MINE, pair(41, 38, Placement::InCase), &time),
         ];
         let widgets = states.iter().map(|v| self.widget(v, S)).collect::<Result<Vec<_>>>()?;
         let strip = row(&widgets, 40);
@@ -174,11 +178,11 @@ impl Set {
 
 fn row(all: &[Picture], gap: usize) -> Picture {
     let width = all.iter().map(|p| p.width).sum::<usize>() + gap * (all.len() - 1);
-    let height = all[0].height;
+    let height = all.iter().map(|p| p.height).max().unwrap();
     let mut whole = Picture { width, height, pixels: vec![[0; 4]; width * height] };
     let mut left = 0;
     for p in all {
-        whole.place(p, left, 0);
+        whole.place(p, left, (height - p.height) / 2);
         left += p.width + gap;
     }
     whole
