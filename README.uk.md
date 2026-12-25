@@ -12,7 +12,7 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://skillicons.dev/icons?i=rust,windows,powershell,githubactions&theme=dark">
+    <source media="(prefers-color-scheme: dark)" srcset="https://skillicons.dev/icons?i=rust%2Cwindows%2Cpowershell%2Cgithubactions&theme=dark">
     <img src="https://skillicons.dev/icons?i=rust,windows,powershell,githubactions&theme=light" height="40" alt="Зроблено на Rust, Windows API, PowerShell і GitHub Actions">
   </picture>
 </p>
