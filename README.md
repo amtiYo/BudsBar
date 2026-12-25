@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/logo.png" width="96" alt=""></p>
 
-<h1 align="center">BudsBar</h1>
+<h1 align="center">BudsBar <a href="https://github.com/megatocha"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/leafen/title-dark.svg"><img align="right" src=".github/leafen/title-light.svg" width="20%" alt="leafen.eu" title="leafen.eu"></picture></a><picture><img align="left" src=".github/leafen/gap.svg" width="20%" alt=""></picture></h1>
 
 <p align="center">Headphone battery on the Windows 11 taskbar: percent and the time left.</p>
 
@@ -139,6 +139,6 @@ You can try the program without headphones:
 
 Pull requests are welcome, small ones too. Good places to start: check a translation (all of them except Russian were made by AI), try your headphones, or take an [open issue](https://github.com/megatocha/BudsBar/issues). [CONTRIBUTING.md](CONTRIBUTING.md) explains how things work here, [AGENTS.md](AGENTS.md) does the same for coding agents.
 
-## License
+## License <a href="https://github.com/megatocha"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/leafen/line-dark.svg"><img align="right" src=".github/leafen/line-light.svg" height="38" alt="leafen.eu" title="leafen.eu"></picture></a>
 
 [MIT](LICENSE). Galaxy Buds, AirPods, Beats, Fast Pair and other names belong to their owners. BudsBar is not affiliated with them.

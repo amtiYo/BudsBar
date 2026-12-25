@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/logo.png" width="96" alt=""></p>
 
-<h1 align="center">BudsBar</h1>
+<h1 align="center">BudsBar <a href="https://github.com/megatocha"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/leafen/title-dark.svg"><img align="right" src=".github/leafen/title-light.svg" width="20%" alt="leafen.eu" title="leafen.eu"></picture></a><picture><img align="left" src=".github/leafen/gap.svg" width="20%" alt=""></picture></h1>
 
 <p align="center">Заряд наушников на панели задач Windows 11: проценты и сколько осталось времени.</p>
 
@@ -139,6 +139,6 @@
 
 Пул-реквесты приветствуются, маленькие тоже. С чего начать: проверить перевод (все, кроме русского, сделаны ИИ), попробовать свои наушники или взять [открытую задачу](https://github.com/megatocha/BudsBar/issues). Как здесь всё устроено, описано в [CONTRIBUTING.md](CONTRIBUTING.md), то же самое для ИИ-агентов в [AGENTS.md](AGENTS.md). Писать в задачах можно по-русски.
 
-## Лицензия
+## Лицензия <a href="https://github.com/megatocha"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/leafen/line-dark.svg"><img align="right" src=".github/leafen/line-light.svg" height="38" alt="leafen.eu" title="leafen.eu"></picture></a>
 
 [MIT](LICENSE). Galaxy Buds, AirPods, Beats, Fast Pair и другие названия принадлежат их владельцам. BudsBar с ними не связан.
