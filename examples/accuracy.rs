@@ -4,6 +4,7 @@
 
 use budsbar::forecast::{Curves, DEFAULT_HOURS, Forecast};
 use budsbar::history;
+use budsbar::refill::Refill;
 use budsbar::settings::home;
 use budsbar::status::{Charge, Status};
 
@@ -25,6 +26,9 @@ struct Check {
     promised: f64,
     real: f64,
 }
+
+/// The closed case is checked when it stayed closed for at least this many minutes.
+const CLOSED: f64 = 3.0;
 
 fn main() {
     let path = std::env::args().nth(1).map_or_else(|| home().join("history.txt"), Into::into);
@@ -88,8 +92,30 @@ fn main() {
             );
         }
     }
+    refills(&text);
     if found.is_empty() {
         println!("There is no stretch of {}% without a break yet.", SPANS[0]);
+    }
+}
+
+/// How much charge was promised in the closed case and how much there was when it opened.
+fn refills(text: &str) {
+    let mut refills: Vec<Refill> = Vec::new();
+    let mut heard = 0.0;
+    println!("\n{:>10} {:>9} {:>6}", "closed for", "promised", "real");
+    for (at, state) in text.lines().filter_map(history::parse) {
+        let Some((device, status)) = state else { continue };
+        refills.resize_with(refills.len().max(device + 1), Refill::default);
+        let refill = &mut refills[device];
+        let real = status.units().filter(|(_, u)| u.present()).map(|(_, u)| u.percent).min();
+        let minutes = (at - heard) / 60.0;
+        if let (Some(promised), Some(real)) = (refill.estimate(None, at), real)
+            && minutes >= CLOSED
+        {
+            println!("{minutes:>6.0} min {:>8}% {real:>5}%", promised.percent);
+        }
+        refill.observe(&status, at);
+        heard = at;
     }
 }
 

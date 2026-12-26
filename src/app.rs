@@ -278,6 +278,7 @@ pub fn run(
             estimate: None,
             case: None,
             last_seen: None,
+            refilled: None,
             forecast: &forecast,
             settings: &store.settings,
             now: 0.0,
@@ -436,12 +437,13 @@ impl App {
         let estimate = self.forecast.estimate(&status, now);
         self.status = Some(status);
         let memory = self.store.device(headset.address, &headset.model);
+        let refilled = memory.refill.observe(&status, now);
         let before = (memory.last_seen.map(|s| s.percent), memory.case);
         memory.case = status.case.or(memory.case);
         if let Some(e) = estimate {
             memory.last_seen = Some(Seen { percent: e.percent, at: now });
         }
-        if learned || before != (memory.last_seen.map(|s| s.percent), memory.case) {
+        if learned || refilled || before != (memory.last_seen.map(|s| s.percent), memory.case) {
             memory.curves = self.forecast.curves.clone();
             self.store.save();
         }
@@ -481,6 +483,7 @@ impl App {
             None => self.store.latest(),
         };
         let (case, last_seen) = memory.map_or((None, None), |m| (m.case, m.last_seen));
+        let refilled = memory.and_then(|m| m.refill.estimate(m.case, now));
         view::build(&view::Input {
             lang: self.gfx.lang,
             looks: looks(self.headset.as_ref(), &self.store),
@@ -489,6 +492,7 @@ impl App {
             estimate,
             case,
             last_seen,
+            refilled,
             forecast: &self.forecast,
             settings: &self.store.settings,
             now,
@@ -642,7 +646,7 @@ impl App {
                 let lang = self.gfx.lang;
                 format!("{}: {}. {}. {}", lang.headphones, lang.percent(p), self.view.title, self.view.detail)
             }
-            None => self.view.title.clone(),
+            None => format!("{}. {}", self.view.title, self.view.detail),
         };
         let _ = unsafe { SetWindowTextW(widget, &HSTRING::from(title)) };
     }

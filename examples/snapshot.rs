@@ -7,6 +7,7 @@ use budsbar::forecast::Forecast;
 use budsbar::gfx::{Canvas, Color, Gfx};
 use budsbar::lang::Lang;
 use budsbar::models::recognize;
+use budsbar::refill::Refilled;
 use budsbar::settings::{Activity, Percents, SecondLine, Seen, Settings};
 use budsbar::status::{Placement, Status, Unit};
 use budsbar::theme::Theme;
@@ -39,6 +40,8 @@ fn main() -> windows::core::Result<()> {
         ("off-one", MINE, Waiting::Away, pair(out(61), in_case(80))),
         ("in-case", MINE, Waiting::Away, pair(full, full)),
         ("away", MINE, Waiting::Away, None),
+        ("away-case", MINE, Waiting::Away, None),
+        ("away-full", MINE, Waiting::Away, None),
         ("stem", "AirPods Pro", Waiting::Away, pair(worn(60), worn(70))),
         ("stem-whole", "Redmi Buds 5 Pro", Waiting::Away, Some(Status::whole(70))),
         ("over", "WH-1000XM5", Waiting::Away, Some(Status::whole(80))),
@@ -72,6 +75,11 @@ fn main() -> windows::core::Result<()> {
                     estimate: status.as_ref().and_then(|s| forecast.estimate(s, 900.0)),
                     case: Some(64),
                     last_seen: Some(Seen { percent: 42, at: 0.0 }),
+                    refilled: match *name {
+                        "away-case" | "charging" => Some(Refilled { percent: 65, minutes: Some(27.0) }),
+                        "away-full" => Some(Refilled { percent: 100, minutes: None }),
+                        _ => None,
+                    },
                     forecast: &forecast,
                     settings: &settings,
                     now: 900.0,
@@ -127,6 +135,7 @@ fn main() -> windows::core::Result<()> {
                 estimate: forecast.estimate(&status, 0.0),
                 case: Some(64),
                 last_seen: None,
+                refilled: None,
                 forecast: &forecast,
                 settings: &Settings::default(),
                 now: 0.0,
@@ -184,6 +193,7 @@ fn main() -> windows::core::Result<()> {
         estimate: forecast.estimate(&status, 0.0),
         case: Some(64),
         last_seen: None,
+        refilled: None,
         forecast: &forecast,
         settings: &settings,
         now: 0.0,

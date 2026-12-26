@@ -95,6 +95,8 @@ pub static TEXT: Text = Text {
     away: "Kopfhörer nicht verbunden",
     away_hint: "Per Bluetooth mit diesem PC verbinden",
     last_seen: "Letzter Stand: {percent}, {ago}",
+    filled_in_case: "Ladung im Case: etwa {percent}",
+    full_at: "Voll gegen {clock}",
     just_now: "gerade eben",
     minutes_ago: "vor {n} Min.",
     hours_ago: "vor {n} Std.",

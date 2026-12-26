@@ -214,6 +214,10 @@ texts! {
     away: Line,
     away_hint: Line,
     last_seen: Line,
+    /// They lie in the closed case: the charge by our own count.
+    filled_in_case: Line,
+    /// When they will be full.
+    full_at: Line,
     just_now: Line,
     minutes_ago: Line,
     hours_ago: Line,

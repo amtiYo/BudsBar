@@ -3,6 +3,7 @@
 use crate::forecast::{BANDS, Curve, Estimate, Forecast, Stretch};
 use crate::lang::{Lang, fill};
 use crate::models::{CaseShape, Form};
+use crate::refill::Refilled;
 use crate::settings::{Percents, SecondLine, Seen, Settings};
 use crate::status::{Charge, LEFT, Placement, RIGHT, Status, Unit, WHOLE};
 
@@ -194,6 +195,8 @@ pub struct Input<'a> {
     pub estimate: Option<Estimate>,
     pub case: Option<u8>,
     pub last_seen: Option<Seen>,
+    /// The headphones charge in the case: what is there now, by our own count.
+    pub refilled: Option<Refilled>,
     pub forecast: &'a Forecast,
     pub settings: &'a Settings,
     /// Seconds since 1970.
@@ -266,7 +269,10 @@ pub fn build(input: &Input) -> View {
             if settings.in_time { 60.0 } else { settings.length() as f32 },
         )),
         parts: parts(status, input),
-        footer: fill(drain, [("rate", &about(rate(estimate.rate, lang), &estimate, lang))]),
+        footer: match input.refilled.and_then(|r| r.minutes) {
+            Some(minutes) if doing == Doing::Charging => full_at(minutes, input),
+            _ => fill(drain, [("rate", &about(rate(estimate.rate, lang), &estimate, lang))]),
+        },
         usage: Some(Usage::new(input.forecast, input.status, lang)),
     }
 }
@@ -300,29 +306,39 @@ fn waiting(input: &Input) -> View {
         Waiting::Connecting => (lang.connecting, lang.connecting_hint.into()),
         Waiting::Silent => (lang.unknown, lang.unknown_hint.into()),
         Waiting::Away => {
-            let detail = match input.last_seen {
-                Some(seen) => {
+            let detail = match (input.refilled, input.last_seen) {
+                (Some(r), _) => fill(lang.filled_in_case, [("percent", &lang.percent(r.percent))]),
+                (None, Some(seen)) => {
                     let (percent, ago) = (lang.percent(seen.percent), lang.ago(input.now - seen.at));
                     lang.sentence(fill(lang.last_seen, [("percent", &percent), ("ago", &ago)]))
                 }
-                None => lang.away_hint.into(),
+                (None, None) => lang.away_hint.into(),
             };
             (lang.away, detail)
         }
     };
+    // Once they are connected, there will be a real number in a second.
+    let refilled = input.refilled.filter(|_| input.waiting == Waiting::Away);
+    let full = refilled.and_then(|r| r.minutes);
     View {
         level: Level::Away,
         form: input.looks.form,
-        buds: [(0.0, false); 2],
+        buds: [refilled.map_or((0.0, false), |r| (r.percent as f32 / 100.0, true)); 2],
         percent: None,
         worn: false,
-        first: None,
-        second: None,
+        first: refilled
+            .filter(|_| input.settings.percents != Percents::Nothing)
+            .map(|r| lang.percent(format!("~{}", r.percent))),
+        second: full.filter(|_| input.settings.second() != SecondLine::Nothing).map(|_| lang.charging_short.into()),
         title: title.into(),
         detail,
         gauge: None,
         parts: Vec::new(),
-        footer: input.case.map_or(String::new(), |c| fill(lang.case_was, [("percent", &lang.percent(c))])),
+        footer: match (full, input.case) {
+            (Some(minutes), _) => full_at(minutes, input),
+            (None, Some(case)) => fill(lang.case_was, [("percent", &lang.percent(case))]),
+            (None, None) => String::new(),
+        },
         usage: input.last_seen.map(|_| Usage::new(input.forecast, None, lang)),
     }
 }
@@ -385,7 +401,15 @@ fn detail_in_time(e: &Estimate, matches: u32, doing: Doing, input: &Input) -> St
 
 /// The time of day when the charge runs out.
 fn end(e: &Estimate, input: &Input) -> String {
-    (input.tell)((input.clock + e.minutes) as u32 % (24 * 60))
+    clock_in(e.minutes, input)
+}
+
+fn full_at(minutes: f32, input: &Input) -> String {
+    fill(input.lang.full_at, [("clock", &clock_in(minutes, input))])
+}
+
+fn clock_in(minutes: f32, input: &Input) -> String {
+    (input.tell)((input.clock + minutes) as u32 % (24 * 60))
 }
 
 fn parts(status: &Status, input: &Input) -> Vec<Part> {
@@ -455,6 +479,7 @@ mod tests {
             estimate: forecast.estimate(status, 0.0),
             case: Some(64),
             last_seen: None,
+            refilled: None,
             forecast,
             settings,
             now: 0.0,
@@ -656,6 +681,7 @@ mod tests {
                 estimate: Some(estimate),
                 case: None,
                 last_seen: None,
+                refilled: None,
                 forecast: &forecast,
                 settings: &settings,
                 now: 0.0,
@@ -711,6 +737,43 @@ mod tests {
     }
 
     #[test]
+    fn closed_case_shows_the_charge_by_our_own_count() {
+        let (forecast, settings) = (Forecast::default(), Settings::default());
+        let away = |waiting, refilled| {
+            build(&Input {
+                lang: Lang::ENGLISH,
+                looks: LOOKS,
+                waiting,
+                status: None,
+                estimate: None,
+                case: Some(64),
+                last_seen: Some(Seen { percent: 42, at: 0.0 }),
+                refilled,
+                forecast: &forecast,
+                settings: &settings,
+                now: 900.0,
+                clock: 16.0 * 60.0,
+                tell,
+            })
+        };
+        let say = |v: View| (v.first, v.second, v.detail, v.footer);
+        let filling = away(Waiting::Away, Some(Refilled { percent: 65, minutes: Some(25.0) }));
+        assert_eq!((filling.level, filling.percent, filling.buds), (Level::Away, None, [(0.65, true); 2]));
+        let line = |first: Option<&str>, second: Option<&str>, detail: &str, footer: &str| {
+            (first.map(String::from), second.map(String::from), detail.into(), footer.into())
+        };
+        let texts = line(Some("~65%"), Some("charging"), "Charge in the case: about 65%", "Full at about 16:25");
+        assert_eq!(say(filling), texts);
+        let full = away(Waiting::Away, Some(Refilled { percent: 100, minutes: None }));
+        let texts = line(Some("~100%"), None, "Charge in the case: about 100%", "Last known case charge: 64%");
+        assert_eq!(say(full), texts);
+        let texts = line(None, None, "Last known charge: 42%, 15 min ago", "Last known case charge: 64%");
+        assert_eq!(say(away(Waiting::Away, None)), texts);
+        // Connected again: no guesses.
+        assert_eq!(away(Waiting::Connecting, Some(Refilled { percent: 65, minutes: Some(25.0) })).first, None);
+    }
+
+    #[test]
     fn usage_stays_when_headphones_are_away() {
         let mut forecast = Forecast::default();
         let settings = Settings::default();
@@ -723,6 +786,7 @@ mod tests {
                 estimate: None,
                 case: None,
                 last_seen,
+                refilled: None,
                 forecast,
                 settings: &settings,
                 now: 0.0,

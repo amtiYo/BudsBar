@@ -83,6 +83,8 @@ pub static TEXT: Text = Text {
     away: "Headphones not connected",
     away_hint: "Connect them to this PC over Bluetooth",
     last_seen: "Last known charge: {percent}, {ago}",
+    filled_in_case: "Charge in the case: about {percent}",
+    full_at: "Full at about {clock}",
     just_now: "just now",
     minutes_ago: "{n} min ago",
     hours_ago: "{n} h ago",

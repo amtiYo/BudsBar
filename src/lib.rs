@@ -11,6 +11,7 @@ pub mod link;
 pub mod models;
 pub mod neighbors;
 mod raster;
+pub mod refill;
 pub mod report;
 pub mod settings;
 pub mod shell;

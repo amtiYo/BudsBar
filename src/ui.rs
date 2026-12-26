@@ -770,6 +770,7 @@ mod tests {
                 fill(lang.left_until, [("time", &about), ("clock", "10:08 PM")]),
                 fill(lang.charge_soon, [("time", &lang.duration(59.0))]),
                 fill(lang.last_seen, [("percent", &lang.percent(88)), ("ago", &lang.ago(59.0 * 60.0))]),
+                fill(lang.filled_in_case, [("percent", &lang.percent(100))]),
                 fill(lang.already_time, [("time", &about)]),
                 fill(lang.full_charge, [("time", &about)]),
                 fill(lang.until, [("clock", "10:08 PM")]),
@@ -784,6 +785,7 @@ mod tests {
             for text in [lang.drain, lang.usual_drain] {
                 check(&fill(text, [("rate", &rate)]), CAPTION, whole - 72.0);
             }
+            check(&fill(lang.full_at, [("clock", "10:08 PM")]), CAPTION, whole - 72.0);
             check(&fill(lang.case_was, [("percent", &lang.percent(88))]), CAPTION, whole - 72.0);
             let both = fill(lang.two_rates, [("left", &lang.percent(28)), ("right", &lang.percent(28))]);
             let notes = [&*fill(lang.drain, [("rate", &both)]), lang.little_data, lang.empty_bar, lang.from_specs];

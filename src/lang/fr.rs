@@ -95,6 +95,8 @@ pub static TEXT: Text = Text {
     away: "Casque non connecté",
     away_hint: "À connecter à ce PC en Bluetooth",
     last_seen: "Dernière charge\u{a0}: {percent}, {ago}",
+    filled_in_case: "Charge dans le boîtier\u{a0}: environ {percent}",
+    full_at: "Charge complète vers {clock}",
     just_now: "à l'instant",
     minutes_ago: "il y a {n} min",
     hours_ago: "il y a {n} h",

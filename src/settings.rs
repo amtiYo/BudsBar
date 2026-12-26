@@ -4,6 +4,7 @@
 use crate::forecast::{Band, Curve, Curves, DEFAULT_HOURS};
 use crate::lang::Lang;
 use crate::models::{Channel, Form, Model};
+use crate::refill::{Inside, Refill};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
@@ -140,11 +141,14 @@ pub struct Memory {
     pub curves: Curves,
     pub last_seen: Option<Seen>,
     pub case: Option<u8>,
+    /// How they charge and what lies in the case.
+    pub refill: Refill,
 }
 
 impl Memory {
     fn new(address: u64, form: Form) -> Self {
-        Self { address, form, hours: DEFAULT_HOURS, curves: Curves::default(), last_seen: None, case: None }
+        let (curves, refill) = Default::default();
+        Self { address, form, hours: DEFAULT_HOURS, curves, last_seen: None, case: None, refill }
     }
 }
 
@@ -266,6 +270,15 @@ impl Store {
             if let Some(seen) = d.last_seen {
                 let _ = write!(out, "last_seen={} {:.0}\r\n", seen.percent, seen.at);
             }
+            let Refill { speed, inside } = &d.refill;
+            if *speed != Band::default() {
+                let _ = write!(out, "refill={:.2}/{:.4}\r\n", speed.drop, speed.hours);
+            }
+            // The left one, the right one and the common battery: the percent and since when.
+            if inside.iter().any(Option::is_some) {
+                let inside = inside.map(|i| i.map_or("-".into(), |i| format!("{}/{:.0}", i.percent, i.since)));
+                let _ = write!(out, "in_case={}\r\n", inside.join(" "));
+            }
             // Ten parts of the charge bottom up: how many percent went and in how many hours.
             for (key, curve) in CURVES.iter().zip(&d.curves).filter(|(_, c)| **c != Curve::default()) {
                 let bands: Vec<_> = curve.bands.iter().map(|b| format!("{:.2}/{:.4}", b.drop, b.hours)).collect();
@@ -344,6 +357,12 @@ fn parse(text: &str) -> (Settings, Vec<Memory>) {
                             Some(Seen { percent: p.parse().ok().filter(|v| *v <= 100)?, at: at.parse().ok()? })
                         })
                     }
+                    "refill" => device.refill.speed = parse_band(value).unwrap_or_default(),
+                    "in_case" => {
+                        for (inside, part) in device.refill.inside.iter_mut().zip(value.split(' ')) {
+                            *inside = parse_inside(part);
+                        }
+                    }
                     _ => {
                         if let Some(side) = CURVES.iter().position(|c| *c == key) {
                             device.curves[side] = parse_curve(value);
@@ -360,15 +379,21 @@ fn parse(text: &str) -> (Settings, Vec<Memory>) {
 pub fn parse_curve(value: &str) -> Curve {
     let mut curve = Curve::default();
     for (band, part) in curve.bands.iter_mut().zip(value.split(' ')) {
-        let Some((drop, hours)) = part.split_once('/') else { continue };
-        if let (Ok(drop), Ok(hours)) = (drop.parse::<f32>(), hours.parse::<f32>())
-            && (0.0..=1000.0).contains(&drop)
-            && (0.0..=100.0).contains(&hours)
-        {
-            *band = Band { drop, hours };
-        }
+        *band = parse_band(part).unwrap_or_default();
     }
     curve
+}
+
+fn parse_band(value: &str) -> Option<Band> {
+    let (drop, hours) = value.split_once('/')?;
+    let (drop, hours) = (drop.parse().ok()?, hours.parse().ok()?);
+    ((0.0..=1000.0).contains(&drop) && (0.0..=100.0).contains(&hours)).then_some(Band { drop, hours })
+}
+
+fn parse_inside(value: &str) -> Option<Inside> {
+    let (percent, since) = value.split_once('/')?;
+    let percent = percent.parse().ok().filter(|p| *p <= 100)?;
+    Some(Inside { percent, since: since.parse().ok()?, exact: false })
 }
 
 #[cfg(test)]
@@ -405,6 +430,9 @@ mod tests {
         let sony = recognize("WH-1000XM5", 0, None).unwrap();
         store.device(0xA1, &galaxy()).curves[1].bands[3] = Band { drop: 10.0, hours: 0.25 };
         store.device(0xA1, &galaxy()).case = Some(64);
+        let inside = |percent| Some(Inside { percent, since: 1_798_000_000.0, exact: false });
+        store.device(0xA1, &galaxy()).refill =
+            Refill { speed: Band { drop: 30.0, hours: 0.25 }, inside: [inside(40), None, inside(7)] };
         store.device(0xB2, &sony).last_seen = Some(Seen { percent: 42, at: 1_798_000_000.0 });
         store.device(0xB2, &sony).curves[2].bands[0] = Band { drop: 3.0, hours: 1.5 };
         let (settings, devices) = parse(&store.serialize());
@@ -415,7 +443,7 @@ mod tests {
 
     #[test]
     fn garbage_falls_back_to_defaults() {
-        let text = "match_minutes=9999\nactivity=???\nvideo_minutes=-\nsecond_line=???\nleft=a/b 1/ -5/2\ncase=300\nlast_seen=7\n[xyz]\ncase=5\n\u{0}=";
+        let text = "match_minutes=9999\nactivity=???\nvideo_minutes=-\nsecond_line=???\nleft=a/b 1/ -5/2\ncase=300\nlast_seen=7\nrefill=1\nin_case=300/1 5/x 7\n[xyz]\ncase=5\n\u{0}=";
         let (settings, devices) = parse(text);
         assert_eq!((settings.lengths[0], settings.second_line), (180, SecondLine::Matches));
         assert_eq!(devices, [Memory::new(0, Form::Bean)]);

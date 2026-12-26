@@ -95,6 +95,8 @@ pub static TEXT: Text = Text {
     away: "Навушники не підключені",
     away_hint: "Підключіть їх до комп'ютера через Bluetooth",
     last_seen: "Останній заряд: {percent}, {ago}",
+    filled_in_case: "Заряд у кейсі: приблизно {percent}",
+    full_at: "Повний заряд приблизно о {clock}",
     just_now: "щойно",
     minutes_ago: "{n} хв тому",
     hours_ago: "{n} год тому",

@@ -95,6 +95,8 @@ pub static TEXT: Text = Text {
     away: "Słuchawki niepołączone",
     away_hint: "Wymagane połączenie przez Bluetooth",
     last_seen: "Ostatni stan: {percent}, {ago}",
+    filled_in_case: "Stan w etui: około {percent}",
+    full_at: "Pełna bateria około {clock}",
     just_now: "przed chwilą",
     minutes_ago: "{n} min temu",
     hours_ago: "{n} h temu",

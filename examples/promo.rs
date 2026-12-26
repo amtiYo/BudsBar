@@ -45,6 +45,7 @@ fn main() -> windows::core::Result<()> {
             estimate: forecast.estimate(&status, 0.0),
             case: Some(64),
             last_seen: None,
+            refilled: None,
             forecast: &forecast,
             settings,
             now: 0.0,

@@ -40,7 +40,7 @@ pub struct Band {
 }
 
 impl Band {
-    fn learn(&mut self, drop: f32, hours: f32) {
+    pub fn learn(&mut self, drop: f32, hours: f32) {
         self.drop += drop;
         self.hours += hours;
         let keep = (BAND_MEMORY_DROP / self.drop).min(1.0);
@@ -49,7 +49,7 @@ impl Band {
     }
 
     /// Hours per percent, when `expected` is worth `weight` percent of discharge.
-    fn time(&self, expected: f32, weight: f32) -> f32 {
+    pub fn time(&self, expected: f32, weight: f32) -> f32 {
         (self.hours + expected * weight) / (self.drop + weight)
     }
 

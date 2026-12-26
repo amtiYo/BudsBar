@@ -53,6 +53,8 @@ pub static TEXT: Text = Text {
     away: "耳机未连接",
     away_hint: "请通过蓝牙连接到此电脑",
     last_seen: "上次电量：{percent}，{ago}",
+    filled_in_case: "盒中电量：约{percent}",
+    full_at: "约{clock}充满",
     just_now: "刚刚",
     minutes_ago: "{n}分钟前",
     hours_ago: "{n}小时前",

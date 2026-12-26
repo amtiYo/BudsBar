@@ -55,6 +55,8 @@ pub static TEXT: Text = Text {
     away: "ヘッドホン未接続",
     away_hint: "BluetoothでこのPCに接続してください",
     last_seen: "{ago}は{percent}でした",
+    filled_in_case: "ケース内の残量：約{percent}",
+    full_at: "{clock}ごろ充電完了",
     just_now: "さきほど",
     minutes_ago: "{n}分前",
     hours_ago: "{n}時間前",

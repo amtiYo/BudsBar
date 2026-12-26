@@ -6,7 +6,7 @@ BudsBar has no accounts, no ads and no telemetry. Nobody, including the author, 
 
 The folder `%APPDATA%\BudsBar` holds:
 
-- `BudsBar.ini`: your settings, the Bluetooth address of the headphones, the last charge and how fast each part of it goes;
+- `BudsBar.ini`: your settings, the Bluetooth address of the headphones, the last charge, how fast each part of it goes and comes back, and since when they have been in the case;
 - `crash.txt`: the reason of the last crash, if there was one;
 - `history.txt`: a log of the charge, only if you created this file yourself.
 
@@ -22,4 +22,4 @@ Versions from the Microsoft Store, winget and Scoop never use the network: updat
 
 ## Questions
 
-[Open an issue](https://github.com/megatocha/BudsBar/issues). This file was last changed on 25 December 2026, its history is on GitHub.
+[Open an issue](https://github.com/megatocha/BudsBar/issues). This file was last changed on 26 December 2026, its history is on GitHub.
