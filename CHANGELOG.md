@@ -9,6 +9,7 @@ Versions follow [Semantic Versioning](https://semver.org). What users will notic
 - The page with the chart tells how the battery life has changed over the months. The first comparison appears after two months.
 - When Windows only tells one common charge, the forecast uses what was learned about each earbud. Before that it started from the specs.
 - Anybody can build the same BudsBar.exe as in the release, byte for byte, and check it with the SHA-256.
+- Technics EAH-AZ, Sennheiser Accentum True Wireless and Open, HyperX Cirro Buds Pro and Skullcandy Dime, Indy and Sesh Evo are drawn as earbuds, not as over-ear headphones, and the first forecast uses their own battery life. Skullcandy Crusher Evo has its own battery life too.
 
 ## 0.5.0 - 2026-12-25
 
