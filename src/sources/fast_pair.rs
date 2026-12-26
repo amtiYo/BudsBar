@@ -21,24 +21,35 @@ pub struct Reader {
 
 impl Reader {
     pub fn push(&mut self, bytes: &[u8]) -> Option<Status> {
-        self.buf.extend_from_slice(bytes);
-        let mut latest = None;
-        while let [group, code, high, low, rest @ ..] = &self.buf[..] {
-            let length = u16::from_be_bytes([*high, *low]) as usize;
-            if length > LONGEST {
-                self.buf.clear();
-                break;
-            }
-            if rest.len() < length {
-                break;
-            }
-            if (*group, *code) == (DEVICE_INFORMATION, BATTERY) {
-                latest = battery(&rest[..length]).or(latest);
-            }
-            self.buf.drain(..4 + length);
+        // Messages have neither a mark at the start nor a checksum. If the length of the last one was garbage, the rest
+        // of it will never come. New bytes that make sense from the first to the last mean that it was.
+        if let (Some(status), []) = parse(bytes) {
+            self.buf.clear();
+            return Some(status);
         }
+        self.buf.extend_from_slice(bytes);
+        let (latest, rest) = parse(&self.buf);
+        let rest = if length(rest).is_some_and(|l| l > LONGEST) { 0 } else { rest.len() };
+        self.buf.drain(..self.buf.len() - rest);
         latest
     }
+}
+
+fn length(message: &[u8]) -> Option<usize> {
+    Some(u16::from_be_bytes([*message.get(2)?, *message.get(3)?]) as usize)
+}
+
+/// Returns the last charge and the bytes of a message that hasn't come to its end or is too long to be real.
+fn parse(mut bytes: &[u8]) -> (Option<Status>, &[u8]) {
+    let mut latest = None;
+    while let Some(length) = length(bytes).filter(|l| *l <= LONGEST) {
+        let Some((data, next)) = bytes[4..].split_at_checked(length) else { break };
+        if (bytes[0], bytes[1]) == (DEVICE_INFORMATION, BATTERY) {
+            latest = battery(data).or(latest);
+        }
+        bytes = next;
+    }
+    (latest, bytes)
 }
 
 /// The top bit means "charging", the other seven are the percentage, 127 means "unknown".
@@ -65,6 +76,7 @@ fn battery(values: &[u8]) -> Option<Status> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sources::noise::{Noise, check};
     use crate::status::Charge;
 
     #[test]
@@ -93,5 +105,21 @@ mod tests {
         let mut reader = Reader::default();
         assert_eq!(reader.push(&[0xFF; 64]), None);
         assert_eq!(reader.push(&[3, 3, 0, 1, 70]), Some(Status::whole(70)), "reads on after a failure");
+    }
+
+    #[test]
+    fn reads_on_right_after_garbage() {
+        let good = [3, 3, 0, 3, 0x57, 0x41, 0x7F];
+        let mut noise = Noise::new(3);
+        for _ in 0..20_000 {
+            let mut reader = Reader::default();
+            let mut spoiled = good.to_vec();
+            noise.spoil(&mut spoiled);
+            for part in [noise.bytes(40, &[0, 1, 2, 3, 0x7F]), spoiled] {
+                reader.push(&part).iter().for_each(check);
+            }
+            let status = reader.push(&good);
+            assert_eq!(status, Reader::default().push(&good), "still waiting: {:02x?}", reader.buf);
+        }
     }
 }

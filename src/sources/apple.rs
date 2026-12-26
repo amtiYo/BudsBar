@@ -118,6 +118,7 @@ fn start(form: Form) -> Result<(BluetoothLEAdvertisementWatcher, Receiver<(i16, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sources::noise::{Noise, check};
     use crate::status::Charge;
 
     fn packet(product: u16, place: u8, levels: u8, case: u8) -> Vec<u8> {
@@ -174,5 +175,22 @@ mod tests {
         std::thread::sleep(Duration::from_millis(500));
         assert_eq!(watcher.Status().unwrap(), BluetoothLEAdvertisementWatcherStatus::Started);
         watcher.Stop().unwrap();
+    }
+
+    #[test]
+    fn random_advertisements_do_not_break_it() {
+        let mut noise = Noise::new(4);
+        for _ in 0..20_000 {
+            let mut data = noise.bytes(LENGTH + 3, &[0x07, 0x19, 0x0F, 0xFF]);
+            for form in [Form::Stem, Form::OverEar] {
+                decode(&data, form).iter().for_each(|heard| check(&heard.status));
+            }
+            // With the right start and length the contents get to the decoder.
+            data.resize(LENGTH, 0);
+            data[..2].copy_from_slice(&PREFIX);
+            for form in [Form::Stem, Form::OverEar] {
+                decode(&data, form).iter().for_each(|heard| check(&heard.status));
+            }
+        }
     }
 }

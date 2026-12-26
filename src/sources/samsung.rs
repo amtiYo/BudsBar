@@ -48,10 +48,14 @@ impl Reader {
         self.buf.extend_from_slice(bytes);
         let mut latest = None;
         let mut at = 0;
+        // The first frame that hasn't come to its end yet. Its start may be false and its size may be garbage,
+        // so the search goes on: a whole frame with the right checksum after it means that it was.
+        let mut unfinished = None;
         while let Some(skip) = self.buf[at..].iter().position(|&b| b == start) {
             at += skip;
             let rest = &self.buf[at..];
             if rest.len() < 3 {
+                unfinished.get_or_insert(at);
                 break;
             }
             let header = u16::from_le_bytes([rest[1], rest[2]]);
@@ -65,22 +69,22 @@ impl Reader {
                 continue;
             }
             if rest.len() < total {
-                break;
+                unfinished.get_or_insert(at);
+                at += 1;
+                continue;
             }
             let body = &rest[3..3 + size];
             if rest[total - 1] != end || !crc_ok(body) {
                 at += 1;
                 continue;
             }
+            unfinished = None;
             if !fragment {
                 latest = self.decode(body[0], &body[1..size - 2]).or(latest);
             }
             at += total;
         }
-        self.buf.drain(..at.min(self.buf.len()));
-        if !self.buf.contains(&start) {
-            self.buf.clear();
-        }
+        self.buf.drain(..unfinished.unwrap_or(self.buf.len()));
         latest
     }
 
@@ -129,6 +133,7 @@ fn crc16(data: &[u8]) -> u16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sources::noise::{Noise, check};
 
     /// A real frame from Buds2 Pro: left 98%, right 100%, both are in.
     const REAL: &str = "fd3300610e046264010111000000b833000047014701030003560001001000010000110201000000000000000000000001000000a128dd";
@@ -226,16 +231,51 @@ mod tests {
         assert!(!left.charging);
     }
 
-    #[test]
-    fn first_galaxy_buds_have_another_frame() {
+    /// From the very first Galaxy Buds: left 70% is in, right 95% is not.
+    fn old_frame() -> Vec<u8> {
         let mut body = vec![0x61, 3, 0, 70, 95, 1, 0, 0x10, 0, 0];
         body.extend(crc16(&body).to_le_bytes());
         let mut bytes = vec![0xFE, 1, body.len() as u8];
         bytes.extend(body);
         bytes.push(0xEE);
-        let status = Reader::new("Galaxy Buds (59FE)", true).push(&bytes).unwrap();
+        bytes
+    }
+
+    #[test]
+    fn first_galaxy_buds_have_another_frame() {
+        let status = Reader::new("Galaxy Buds (59FE)", true).push(&old_frame()).unwrap();
         let [left, right] = buds(&status);
         assert_eq!((left.percent, left.placement), (70, Placement::Worn));
         assert_eq!((right.percent, right.placement, status.case), (95, Placement::Out, None));
+    }
+
+    #[test]
+    fn random_messages_do_not_break_it() {
+        let mut noise = Noise::new(1);
+        for _ in 0..20_000 {
+            // The checksum is right and the contents are not, so they get to the decoder.
+            let id = [MSG_STATUS, MSG_EXTENDED_STATUS][noise.below(2)];
+            let message = frame(id, &noise.bytes(60, &[0x11, 0x33, 100, 0xFF]));
+            for name in ["Galaxy Buds2 Pro", "Galaxy Buds3", "Galaxy Buds Live"] {
+                Reader::new(name, false).push(&message).iter().for_each(check);
+            }
+        }
+    }
+
+    #[test]
+    fn reads_on_right_after_garbage() {
+        for legacy in [false, true] {
+            let good = if legacy { old_frame() } else { hex(REAL) };
+            let mut noise = Noise::new(2);
+            for _ in 0..5_000 {
+                let mut reader = Reader::new("Galaxy Buds2 Pro", legacy);
+                let mut spoiled = good.clone();
+                noise.spoil(&mut spoiled);
+                for part in [noise.bytes(40, &[0xFD, 0xFE, 0xDD, 0xEE, 0, 1, 3]), spoiled] {
+                    reader.push(&part).iter().for_each(check);
+                }
+                assert!(reader.push(&good).is_some(), "still waiting: {:02x?}", reader.buf);
+            }
+        }
     }
 }
