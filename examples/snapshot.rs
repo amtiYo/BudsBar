@@ -13,6 +13,7 @@ use budsbar::status::{Placement, Status, Unit};
 use budsbar::theme::Theme;
 use budsbar::ui::{Bar, Fit, Pointer, Press, Sheet};
 use budsbar::view::{Looks, Waiting};
+use budsbar::wear::{Mark, Wear};
 use budsbar::{shell, ui, view};
 use shared::save;
 
@@ -80,6 +81,7 @@ fn main() -> windows::core::Result<()> {
                         "away-full" => Some(Refilled { percent: 100, minutes: None }),
                         _ => None,
                     },
+                    wear: None,
                     forecast: &forecast,
                     settings: &settings,
                     now: 900.0,
@@ -126,6 +128,8 @@ fn main() -> windows::core::Result<()> {
         for (name, model_name, curves, band, grow) in charts {
             let model = recognize(model_name, 0, None).unwrap();
             let forecast = Forecast::new(model.hours, curves.map(budsbar::settings::parse_curve));
+            let mark = |month, minutes: [f32; 3]| Mark { month, minutes: minutes.map(Some) };
+            let wear = Wear { marks: vec![mark(680, [300.0, 300.0, 1500.0]), mark(692, [264.0, 285.0, 1390.0])] };
             let status = if model_name == MINE { Status::pair(worn(82), worn(81), None) } else { Status::whole(70) };
             let v = view::build(&view::Input {
                 lang,
@@ -136,6 +140,7 @@ fn main() -> windows::core::Result<()> {
                 case: Some(64),
                 last_seen: None,
                 refilled: None,
+                wear: matches!(name, "full" | "full-hover" | "whole").then_some(&wear),
                 forecast: &forecast,
                 settings: &Settings::default(),
                 now: 0.0,
@@ -143,9 +148,10 @@ fn main() -> windows::core::Result<()> {
                 tell: shell::time_of_day,
             });
             let pointer = Pointer { hover: band.map(ui::Action::Band), ..Default::default() };
-            let mut c = flyout(&gfx, ui::USAGE_HEIGHT)?;
-            let page = on(&theme, pointer, ui::USAGE_HEIGHT);
-            c.paint(sheet, |c| drop(ui::usage_page(c, page, v.usage.as_ref().unwrap(), grow)));
+            let usage = v.usage.as_ref().unwrap();
+            let mut c = flyout(&gfx, ui::usage_height(usage))?;
+            let page = on(&theme, pointer, ui::usage_height(usage));
+            c.paint(sheet, |c| drop(ui::usage_page(c, page, usage, grow)));
             save(&c, &dir, &format!("flyout-usage-{name}-{suffix}"));
         }
         let toggles = ui::Toggles { signal: 1.0, autostart: 1.0, update: Some(1.0), hide: 0.0 };
@@ -194,6 +200,7 @@ fn main() -> windows::core::Result<()> {
         case: Some(64),
         last_seen: None,
         refilled: None,
+        wear: None,
         forecast: &forecast,
         settings: &settings,
         now: 0.0,

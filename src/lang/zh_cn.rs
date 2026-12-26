@@ -74,6 +74,7 @@ pub static TEXT: Text = Text {
     usual_drain: "通常每小时耗电{rate}",
     usage_title: "每10%可用时间",
     range: "从{from}到{to}",
+    wear: "{n}个月来续航变化：{change}",
     two_rates: "{left}和{right}",
     little_data: "数据不足，仅供参考",
     empty_bar: "空心柱：数据不足",

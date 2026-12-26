@@ -32,6 +32,7 @@ Visual Studio and the Windows SDK are not needed.
 | `src/icons.rs` | Shapes of the headphones and the case |
 | `src/forecast.rs` | Learns the drain and tells the time left. No Windows API |
 | `src/refill.rs` | Learns how fast they charge and tells the charge in the closed case. No Windows API |
+| `src/wear.rs` | Remembers the battery life of every month. No Windows API |
 | `src/link.rs` | Finds the headphones and chooses where to read the charge from |
 | `src/sources/` | Samsung, Apple, Fast Pair and Windows: each only parses its own data |
 | `src/models.rs` | Names of models, their shape and battery life |

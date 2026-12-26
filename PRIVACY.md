@@ -6,7 +6,7 @@ BudsBar has no accounts, no ads and no telemetry. Nobody, including the author, 
 
 The folder `%APPDATA%\BudsBar` holds:
 
-- `BudsBar.ini`: your settings, the Bluetooth address of the headphones, the last charge, how fast each part of it goes and comes back, and since when they have been in the case;
+- `BudsBar.ini`: your settings, the Bluetooth address of the headphones, the last charge, how fast each part of it goes and comes back, how long they lasted in each month, and since when they have been in the case;
 - `crash.txt`: the reason of the last crash, if there was one;
 - `history.txt`: a log of the charge, only if you created this file yourself.
 

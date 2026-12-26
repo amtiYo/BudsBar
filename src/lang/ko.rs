@@ -86,6 +86,7 @@ pub static TEXT: Text = Text {
     usual_drain: "평소 시간당 {rate} 사용",
     usage_title: "10%당 사용 시간",
     range: "{from}에서 {to}까지",
+    wear: "{n}개월간 사용 시간 변화: {change}",
     two_rates: "{left}, {right}",
     little_data: "데이터가 적어 추정치입니다",
     empty_bar: "빈 막대: 데이터 부족",

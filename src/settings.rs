@@ -5,6 +5,7 @@ use crate::forecast::{Band, Curve, Curves, DEFAULT_HOURS};
 use crate::lang::Lang;
 use crate::models::{Channel, Form, Model};
 use crate::refill::{Inside, Refill};
+use crate::wear::{Mark, Wear};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
@@ -143,12 +144,13 @@ pub struct Memory {
     pub case: Option<u8>,
     /// How they charge and what lies in the case.
     pub refill: Refill,
+    pub wear: Wear,
 }
 
 impl Memory {
     fn new(address: u64, form: Form) -> Self {
-        let (curves, refill) = Default::default();
-        Self { address, form, hours: DEFAULT_HOURS, curves, last_seen: None, case: None, refill }
+        let (curves, refill, wear) = Default::default();
+        Self { address, form, hours: DEFAULT_HOURS, curves, last_seen: None, case: None, refill, wear }
     }
 }
 
@@ -279,6 +281,15 @@ impl Store {
                 let inside = inside.map(|i| i.map_or("-".into(), |i| format!("{}/{:.0}", i.percent, i.since)));
                 let _ = write!(out, "in_case={}\r\n", inside.join(" "));
             }
+            // Months since 1970 and how many minutes each battery lasted then.
+            if !d.wear.marks.is_empty() {
+                let mark = |m: &Mark| {
+                    let minutes = m.minutes.map(|v| v.map_or("-".into(), |v| format!("{v:.0}")));
+                    format!("{}:{}", m.month, minutes.join("/"))
+                };
+                let marks: Vec<_> = d.wear.marks.iter().map(mark).collect();
+                let _ = write!(out, "wear={}\r\n", marks.join(" "));
+            }
             // Ten parts of the charge bottom up: how many percent went and in how many hours.
             for (key, curve) in CURVES.iter().zip(&d.curves).filter(|(_, c)| **c != Curve::default()) {
                 let bands: Vec<_> = curve.bands.iter().map(|b| format!("{:.2}/{:.4}", b.drop, b.hours)).collect();
@@ -358,6 +369,7 @@ fn parse(text: &str) -> (Settings, Vec<Memory>) {
                         })
                     }
                     "refill" => device.refill.speed = parse_band(value).unwrap_or_default(),
+                    "wear" => device.wear.marks = value.split(' ').filter_map(parse_mark).collect(),
                     "in_case" => {
                         for (inside, part) in device.refill.inside.iter_mut().zip(value.split(' ')) {
                             *inside = parse_inside(part);
@@ -388,6 +400,13 @@ fn parse_band(value: &str) -> Option<Band> {
     let (drop, hours) = value.split_once('/')?;
     let (drop, hours) = (drop.parse().ok()?, hours.parse().ok()?);
     ((0.0..=1000.0).contains(&drop) && (0.0..=100.0).contains(&hours)).then_some(Band { drop, hours })
+}
+
+fn parse_mark(value: &str) -> Option<Mark> {
+    let (month, rest) = value.split_once(':')?;
+    let mut values = rest.split('/').map(|v| v.parse().ok().filter(|v| (1.0..=20_000.0).contains(v)));
+    let minutes = std::array::from_fn(|_| values.next().flatten());
+    Some(Mark { month: month.parse().ok()?, minutes })
 }
 
 fn parse_inside(value: &str) -> Option<Inside> {
@@ -433,6 +452,8 @@ mod tests {
         let inside = |percent| Some(Inside { percent, since: 1_798_000_000.0, exact: false });
         store.device(0xA1, &galaxy()).refill =
             Refill { speed: Band { drop: 30.0, hours: 0.25 }, inside: [inside(40), None, inside(7)] };
+        let mark = |month, left| Mark { month, minutes: [Some(left), None, Some(90.0)] };
+        store.device(0xA1, &galaxy()).wear = Wear { marks: vec![mark(680, 250.0), mark(683, 231.0)] };
         store.device(0xB2, &sony).last_seen = Some(Seen { percent: 42, at: 1_798_000_000.0 });
         store.device(0xB2, &sony).curves[2].bands[0] = Band { drop: 3.0, hours: 1.5 };
         let (settings, devices) = parse(&store.serialize());
@@ -443,7 +464,7 @@ mod tests {
 
     #[test]
     fn garbage_falls_back_to_defaults() {
-        let text = "match_minutes=9999\nactivity=???\nvideo_minutes=-\nsecond_line=???\nleft=a/b 1/ -5/2\ncase=300\nlast_seen=7\nrefill=1\nin_case=300/1 5/x 7\n[xyz]\ncase=5\n\u{0}=";
+        let text = "match_minutes=9999\nactivity=???\nvideo_minutes=-\nsecond_line=???\nleft=a/b 1/ -5/2\ncase=300\nlast_seen=7\nrefill=1\nin_case=300/1 5/x 7\nwear=x 5 :7 y:1/2/3\n[xyz]\ncase=5\n\u{0}=";
         let (settings, devices) = parse(text);
         assert_eq!((settings.lengths[0], settings.second_line), (180, SecondLine::Matches));
         assert_eq!(devices, [Memory::new(0, Form::Bean)]);

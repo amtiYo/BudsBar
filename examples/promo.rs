@@ -46,6 +46,7 @@ fn main() -> windows::core::Result<()> {
             case: Some(64),
             last_seen: None,
             refilled: None,
+            wear: None,
             forecast: &forecast,
             settings,
             now: 0.0,
@@ -67,9 +68,11 @@ fn main() -> windows::core::Result<()> {
     let sheet = Sheet { theme: &dark, pointer: Pointer::default(), height };
     c.paint(Color::hex(0x2B2B2B, 1.0), |c| drop(ui::main_page(c, sheet, &home, MINE)));
     save(&c, &dir, "home");
-    let mut c = window(CHART, ui::USAGE_HEIGHT)?;
-    let sheet = Sheet { theme: &light, pointer: Pointer::default(), height: ui::USAGE_HEIGHT };
-    c.paint(Color::hex(0xF7F7F7, 1.0), |c| drop(ui::usage_page(c, sheet, home.usage.as_ref().unwrap(), 1.0)));
+    let usage = home.usage.as_ref().unwrap();
+    let height = ui::usage_height(usage);
+    let mut c = window(CHART, height)?;
+    let sheet = Sheet { theme: &light, pointer: Pointer::default(), height };
+    c.paint(Color::hex(0xF7F7F7, 1.0), |c| drop(ui::usage_page(c, sheet, usage, 1.0)));
     save(&c, &dir, "usage");
 
     let widget = |name: &str, v: &View, t: &Theme, ground: u32, fit: Fit, scale: f32| -> windows::core::Result<()> {

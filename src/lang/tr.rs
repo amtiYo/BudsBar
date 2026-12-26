@@ -110,6 +110,7 @@ pub static TEXT: Text = Text {
     usual_drain: "Genelde saatte {rate} harcar",
     usage_title: "Her %10 için süre",
     range: "{from} ile {to} arası",
+    wear: "{n} ayda kullanım süresi: {change}",
     two_rates: "{left} ve {right}",
     little_data: "Veri az, tahmini değer",
     empty_bar: "Boş çubuk: yetersiz veri",

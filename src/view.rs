@@ -6,6 +6,7 @@ use crate::models::{CaseShape, Form};
 use crate::refill::Refilled;
 use crate::settings::{Percents, SecondLine, Seen, Settings};
 use crate::status::{Charge, LEFT, Placement, RIGHT, Status, Unit, WHOLE};
+use crate::wear::Wear;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
@@ -102,6 +103,8 @@ pub struct View {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Usage {
     pub batteries: Vec<Battery>,
+    /// How the battery life has changed over the months. None until there is something to compare.
+    pub wear: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -119,7 +122,8 @@ impl Battery {
 }
 
 impl Usage {
-    fn new(forecast: &Forecast, status: Option<&Status>, lang: Lang) -> Self {
+    fn new(input: &Input, status: Option<&Status>) -> Self {
+        let (forecast, lang) = (input.forecast, input.lang);
         let pair = match status.map(|s| s.charge) {
             Some(Charge::Pair(_)) => true,
             // The exact source may be busy while Windows reports one common charge, but each earbud is already known.
@@ -131,6 +135,7 @@ impl Usage {
                 true => vec![battery(lang.left_bud, LEFT), battery(lang.right_bud, RIGHT)],
                 false => vec![battery(lang.headphones, WHOLE)],
             },
+            wear: input.wear.and_then(|w| worn_out(w, pair, lang)),
         }
     }
 
@@ -158,6 +163,27 @@ impl Usage {
         }
         .into()
     }
+}
+
+/// "Battery life over 6 months: −12% and −5%".
+fn worn_out(wear: &Wear, pair: bool, lang: Lang) -> Option<String> {
+    let say = |percent: i32| {
+        let sign = match percent {
+            ..0 => "−",
+            0 => "",
+            1.. => "+",
+        };
+        lang.percent(format!("{sign}{}", percent.abs()))
+    };
+    let (months, change) = if pair {
+        let change = wear.change([LEFT, RIGHT])?;
+        let [left, right] = change.percent.map(say);
+        (change.months, fill(lang.two_rates, [("left", &left), ("right", &right)]))
+    } else {
+        let change = wear.change([WHOLE])?;
+        (change.months, say(change.percent[0]))
+    };
+    Some(fill(lang.wear, [("n", &months.to_string()), ("change", &change)]))
 }
 
 /// What headphones with a known charge are doing.
@@ -197,6 +223,7 @@ pub struct Input<'a> {
     pub last_seen: Option<Seen>,
     /// The headphones charge in the case: what is there now, by our own count.
     pub refilled: Option<Refilled>,
+    pub wear: Option<&'a Wear>,
     pub forecast: &'a Forecast,
     pub settings: &'a Settings,
     /// Seconds since 1970.
@@ -273,7 +300,7 @@ pub fn build(input: &Input) -> View {
             Some(minutes) if doing == Doing::Charging => full_at(minutes, input),
             _ => fill(drain, [("rate", &about(rate(estimate.rate, lang), &estimate, lang))]),
         },
-        usage: Some(Usage::new(input.forecast, input.status, lang)),
+        usage: Some(Usage::new(input, input.status)),
     }
 }
 
@@ -339,7 +366,7 @@ fn waiting(input: &Input) -> View {
             (None, Some(case)) => fill(lang.case_was, [("percent", &lang.percent(case))]),
             (None, None) => String::new(),
         },
-        usage: input.last_seen.map(|_| Usage::new(input.forecast, None, lang)),
+        usage: input.last_seen.map(|_| Usage::new(input, None)),
     }
 }
 
@@ -455,6 +482,7 @@ fn rate(per_hour: f32, lang: Lang) -> String {
 mod tests {
     use super::*;
     use crate::forecast::Band;
+    use crate::wear::Mark;
 
     const LOOKS: Looks = Looks { form: Form::Bean, case: CaseShape::Square };
 
@@ -480,6 +508,7 @@ mod tests {
             case: Some(64),
             last_seen: None,
             refilled: None,
+            wear: None,
             forecast,
             settings,
             now: 0.0,
@@ -682,6 +711,7 @@ mod tests {
                 case: None,
                 last_seen: None,
                 refilled: None,
+                wear: None,
                 forecast: &forecast,
                 settings: &settings,
                 now: 0.0,
@@ -705,6 +735,19 @@ mod tests {
         let mut out = bud(5);
         out.placement = Placement::Out;
         assert!(!Alarm::default().check(&view(out, out)), "headphones on the desk, nobody to beep at");
+    }
+
+    #[test]
+    fn tells_how_the_battery_life_has_changed() {
+        let mark = |month, left, right, whole| Mark { month, minutes: [left, right, whole] };
+        let wear = |marks| Wear { marks };
+        let say = |wear: &Wear, pair| worn_out(wear, pair, Lang::ENGLISH);
+        let pair = wear(vec![mark(680, Some(250.0), Some(250.0), None), mark(686, Some(220.0), Some(255.0), None)]);
+        assert_eq!(say(&pair, true).unwrap(), "Battery life over 6 months: −12% and +2%");
+        assert_eq!(say(&pair, false), None);
+        let one = wear(vec![mark(680, None, None, Some(1200.0)), mark(683, None, None, Some(1200.0))]);
+        assert_eq!(say(&one, false).unwrap(), "Battery life over 3 months: 0%");
+        assert_eq!(say(&Wear::default(), true), None);
     }
 
     /// The chart shows exactly what the time on the widget is made of.
@@ -749,6 +792,7 @@ mod tests {
                 case: Some(64),
                 last_seen: Some(Seen { percent: 42, at: 0.0 }),
                 refilled,
+                wear: None,
                 forecast: &forecast,
                 settings: &settings,
                 now: 900.0,
@@ -787,6 +831,7 @@ mod tests {
                 case: None,
                 last_seen,
                 refilled: None,
+                wear: None,
                 forecast,
                 settings: &settings,
                 now: 0.0,

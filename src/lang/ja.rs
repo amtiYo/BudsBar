@@ -76,6 +76,7 @@ pub static TEXT: Text = Text {
     usual_drain: "通常は1時間に{rate}消費",
     usage_title: "10%ごとの持ち時間",
     range: "{from}から{to}まで",
+    wear: "{n}か月間の持ち時間の変化：{change}",
     two_rates: "{left}と{right}",
     little_data: "データが少ないため目安です",
     empty_bar: "枠だけの棒：データ不足",

@@ -116,6 +116,7 @@ pub static TEXT: Text = Text {
     usual_drain: "Normalmente {rate} por hora",
     usage_title: "Duração de cada 10%",
     range: "De {from} a {to}",
+    wear: "Duração em {n} meses: {change}",
     two_rates: "{left} e {right}",
     little_data: "Dados insuficientes, valor estimado",
     empty_bar: "Barra vazia: dados insuficientes",

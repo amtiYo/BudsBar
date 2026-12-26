@@ -162,11 +162,14 @@ const fn rows(count: usize) -> f32 {
 }
 
 // Every page is as tall as what is on it.
-pub const USAGE_HEIGHT: f32 = 296.0;
 pub const WIDGET_HEIGHT: f32 = rows(4);
 pub const LANGUAGES_HEIGHT: f32 = 296.0;
 /// No page is taller than this.
 pub const TALLEST: f32 = settings_height(true);
+
+pub fn usage_height(usage: &Usage) -> f32 {
+    if usage.wear.is_some() { 322.0 } else { 296.0 }
+}
 
 pub fn main_height(v: &View) -> f32 {
     if v.gauge.is_some() { 296.0 } else { 252.0 }
@@ -569,6 +572,9 @@ pub fn usage_page(c: &mut Canvas, sheet: Sheet, usage: &Usage, grow: f32) -> Vec
     {
         p.c.text(&lang.percent(percent), CAPTION, x, BASE + 14.0, align, t.muted);
     }
+    if let Some(wear) = &usage.wear {
+        p.c.text(wear, CAPTION, MARGIN, BASE + 41.0, Align::Left, t.text);
+    }
     p.hits
 }
 
@@ -788,6 +794,8 @@ mod tests {
             check(&fill(lang.full_at, [("clock", "10:08 PM")]), CAPTION, whole - 72.0);
             check(&fill(lang.case_was, [("percent", &lang.percent(88))]), CAPTION, whole - 72.0);
             let both = fill(lang.two_rates, [("left", &lang.percent(28)), ("right", &lang.percent(28))]);
+            let wear = fill(lang.two_rates, [("left", &lang.percent("−28")), ("right", &lang.percent("−28"))]);
+            check(&fill(lang.wear, [("n", "36"), ("change", &wear)]), CAPTION, whole);
             let notes = [&*fill(lang.drain, [("rate", &both)]), lang.little_data, lang.empty_bar, lang.from_specs];
             notes.iter().for_each(|text| check(text, CAPTION, whole));
             for text in [lang.left_bud, lang.right_bud, lang.case, lang.bud_charging, lang.bud_out, lang.bud_in_case] {

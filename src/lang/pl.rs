@@ -116,6 +116,7 @@ pub static TEXT: Text = Text {
     usual_drain: "Zwykłe zużycie {rate} na godzinę",
     usage_title: "Czas pracy na każde 10%",
     range: "Od {from} do {to}",
+    wear: "Czas pracy, zmiana przez {n} mies.: {change}",
     two_rates: "{left} i {right}",
     little_data: "Mało danych, wartość szacunkowa",
     empty_bar: "Pusty słupek: za mało danych",

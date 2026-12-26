@@ -21,7 +21,7 @@ const PRIOR_DROP: f32 = 15.0;
 /// How many percent of the expected speed are mixed into each part of the charge.
 const BAND_PRIOR_DROP: f32 = 6.0;
 /// The lowest parts, where a worn battery falls off a cliff. They say nothing about the average speed.
-const BOTTOM: usize = 2;
+pub const BOTTOM: usize = 2;
 /// The average speed says little about them too, so what was measured there counts sooner.
 const BOTTOM_PRIOR_DROP: f32 = 2.0;
 /// A part remembers no more than this: old data gets pushed out, and wear is accounted for by itself.
@@ -54,7 +54,7 @@ impl Band {
     }
 
     /// There is more observed than mixed in.
-    fn measured(&self) -> bool {
+    pub fn measured(&self) -> bool {
         self.drop >= BAND_PRIOR_DROP
     }
 }

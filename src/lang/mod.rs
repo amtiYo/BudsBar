@@ -239,6 +239,8 @@ texts! {
     usual_drain: Line,
     usage_title: Line,
     range: Line,
+    /// `{n}` months, two or more. `{change}` is one or two percentages with a sign.
+    wear: Line,
     two_rates: Line,
     little_data: Line,
     empty_bar: Line,

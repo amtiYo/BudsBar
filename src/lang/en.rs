@@ -104,6 +104,7 @@ pub static TEXT: Text = Text {
     usual_drain: "Usual drain: {rate} per hour",
     usage_title: "Battery life per 10%",
     range: "From {from} to {to}",
+    wear: "Battery life over {n} months: {change}",
     two_rates: "{left} and {right}",
     little_data: "Limited data, this is an estimate",
     empty_bar: "Empty bar: not enough data",

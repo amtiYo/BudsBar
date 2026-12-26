@@ -74,6 +74,7 @@ impl Set {
             case: Some(64),
             last_seen: None,
             refilled: None,
+            wear: None,
             forecast: &forecast,
             settings,
             now: 0.0,
@@ -141,7 +142,7 @@ impl Set {
         let on = Toggles { signal: 1.0, autostart: 1.0, update: Some(1.0), hide: 0.0 };
         let usage = view.usage.as_ref().unwrap();
         let all = [
-            self.window(S, ui::USAGE_HEIGHT, |c, sheet| drop(ui::usage_page(c, sheet, usage, 1.0)))?,
+            self.window(S, ui::usage_height(usage), |c, sheet| drop(ui::usage_page(c, sheet, usage, 1.0)))?,
             self.window(S, ui::TALLEST, |c, sheet| {
                 drop(ui::settings_page(c, sheet, &settings, on, Notes::default()));
             })?,

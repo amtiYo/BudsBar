@@ -279,6 +279,7 @@ pub fn run(
             case: None,
             last_seen: None,
             refilled: None,
+            wear: None,
             forecast: &forecast,
             settings: &store.settings,
             now: 0.0,
@@ -445,6 +446,7 @@ impl App {
         }
         if learned || refilled || before != (memory.last_seen.map(|s| s.percent), memory.case) {
             memory.curves = self.forecast.curves.clone();
+            memory.wear.note(&memory.curves, now);
             self.store.save();
         }
     }
@@ -483,6 +485,7 @@ impl App {
             None => self.store.latest(),
         };
         let (case, last_seen) = memory.map_or((None, None), |m| (m.case, m.last_seen));
+        let wear = memory.map(|m| m.wear.clone());
         let refilled = memory.and_then(|m| m.refill.estimate(m.case, now));
         view::build(&view::Input {
             lang: self.gfx.lang,
@@ -493,6 +496,7 @@ impl App {
             case,
             last_seen,
             refilled,
+            wear: wear.as_ref(),
             forecast: &self.forecast,
             settings: &self.store.settings,
             now,
@@ -742,8 +746,8 @@ impl App {
     /// How tall the window has to be for the page that is open.
     fn page_height(&self) -> f32 {
         match self.page {
-            Page::Usage if self.view.usage.is_some() => ui::USAGE_HEIGHT,
-            Page::Main | Page::Usage => ui::main_height(&self.view),
+            Page::Main => ui::main_height(&self.view),
+            Page::Usage => self.view.usage.as_ref().map_or_else(|| ui::main_height(&self.view), ui::usage_height),
             Page::Settings => ui::settings_height(self.updater.is_some()),
             Page::Widget => ui::WIDGET_HEIGHT,
             Page::Languages => ui::LANGUAGES_HEIGHT,
