@@ -836,6 +836,7 @@ impl App {
             self.flyout_canvas = None;
             self.drop_layer();
             self.gfx.forget();
+            shell::give_memory_back();
         }
         if self.flyout_canvas.is_some() {
             if now.window || before.window {

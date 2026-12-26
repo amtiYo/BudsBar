@@ -29,6 +29,13 @@ const AFTER_FAILURE: Duration = Duration::from_secs(20 * 60);
 /// The exe is under one megabyte. Something this large is not it.
 const LIMIT: usize = 32 << 20;
 const PROBE: Duration = Duration::from_secs(20);
+const GLANCE: Duration = Duration::from_secs(120);
+
+/// With this argument the program only answers with its exit code whether there is a newer release.
+pub const CHECK: &str = "--check";
+const LATEST_ALREADY: i32 = 10;
+const NEWER: i32 = 11;
+const UNKNOWN: i32 = 12;
 
 /// Downloads a file. Tests and the demo bring their own.
 pub type Fetch = Box<dyn Fn(&str) -> Result<Vec<u8>> + Send>;
@@ -62,7 +69,7 @@ impl Updater {
                     Ok(now) => (on, pause) = (now, Duration::from_secs(1)),
                     Err(RecvTimeoutError::Disconnected) => return,
                     Err(RecvTimeoutError::Timeout) => {
-                        let found = check(&fetch, &exe);
+                        let found = if possible() { check_apart(&fetch, &exe) } else { check(&fetch, &exe) };
                         pause = if found.is_ok() { NEXT } else { AFTER_FAILURE };
                         let Ok(Some(found)) = found else { continue };
                         let installed = found == News::Installed;
@@ -120,12 +127,35 @@ pub fn pretend(version: &str, file: PathBuf) -> Fetch {
     })
 }
 
-fn check(fetch: &Fetch, exe: &Path) -> Result<Option<News>> {
+/// What the process started with `CHECK` does.
+pub fn glance(fetch: &Fetch) -> i32 {
+    match newer(fetch) {
+        Ok(None) => LATEST_ALREADY,
+        Ok(Some(_)) => NEWER,
+        Err(_) => UNKNOWN,
+    }
+}
+
+/// The network libraries of Windows keep more than a megabyte after the first request and never give it back.
+/// So a process of its own looks for a new release, and this one goes to the network only when there is something
+/// to download, or when that process doesn't work here.
+fn check_apart(fetch: &Fetch, exe: &Path) -> Result<Option<News>> {
+    match run(exe, CHECK, GLANCE).map(|code| code as i32) {
+        Ok(LATEST_ALREADY) => Ok(None),
+        Ok(UNKNOWN) => Err(Error::other("no answer from GitHub")),
+        _ => check(fetch, exe),
+    }
+}
+
+/// The latest release, if it is newer than this program.
+fn newer(fetch: &Fetch) -> Result<Option<Release>> {
     let answer = String::from_utf8(fetch(LATEST)?).map_err(Error::other)?;
     let release = Release::parse(&answer).ok_or_else(|| Error::other("not a release of BudsBar"))?;
-    if release.version <= version(VERSION).unwrap_or_default() {
-        return Ok(None);
-    }
+    Ok((release.version > version(VERSION).unwrap_or_default()).then_some(release))
+}
+
+fn check(fetch: &Fetch, exe: &Path) -> Result<Option<News>> {
+    let Some(release) = newer(fetch)? else { return Ok(None) };
     let bytes = fetch(&release.url)?;
     if sha256(&bytes) != release.sha256 {
         return Err(Error::other("the download is damaged"));
@@ -192,15 +222,21 @@ fn replace(exe: &Path, bytes: &[u8]) -> Result<()> {
 
 /// An antivirus or Smart App Control may refuse the new exe. Better to learn it while the old one is still running.
 fn probe(exe: &Path) -> Result<()> {
-    let child = launch(exe, "--version", CREATE_NO_WINDOW)?;
+    let code = run(exe, "--version", PROBE)?;
+    if code == 0 { Ok(()) } else { Err(Error::other(format!("the new version fails with {code:#x}"))) }
+}
+
+/// Waits for the process to finish and returns its exit code.
+fn run(exe: &Path, arguments: &str, limit: Duration) -> Result<u32> {
+    let child = launch(exe, arguments, CREATE_NO_WINDOW)?;
     let handle = HANDLE(child.as_raw_handle());
-    if unsafe { WaitForSingleObject(handle, PROBE.as_millis() as u32) } != WAIT_OBJECT_0 {
+    if unsafe { WaitForSingleObject(handle, limit.as_millis() as u32) } != WAIT_OBJECT_0 {
         let _ = unsafe { TerminateProcess(handle, 1) };
-        return Err(Error::other("the new version hangs"));
+        return Err(Error::other("the process hangs"));
     }
     let mut code = 0;
     unsafe { GetExitCodeProcess(handle, &mut code)? };
-    if code == 0 { Ok(()) } else { Err(Error::other(format!("the new version fails with {code:#x}"))) }
+    Ok(code)
 }
 
 /// `std::process::Command` can do it too, but it makes the exe 48 KB larger. Part of that is how to run
@@ -318,6 +354,14 @@ mod tests {
         let (cargo, junk) = (std::env::var_os("CARGO").unwrap(), folder.join("junk"));
         std::fs::write(&junk, "not an exe").unwrap();
         assert_eq!(check(&pretend(VERSION, cargo.clone().into()), &exe).unwrap(), None);
+        assert_eq!(glance(&pretend(VERSION, cargo.clone().into())), LATEST_ALREADY);
+        assert_eq!(glance(&pretend("99.0.0", cargo.clone().into())), NEWER);
+        assert_eq!(glance(&pretend("99.0.0", folder.join("nothing"))), UNKNOWN);
+        // A process that can't start or answers something else must not leave the program without updates.
+        for exe in [&junk, &PathBuf::from(&cargo)] {
+            assert_eq!(check_apart(&pretend(VERSION, cargo.clone().into()), exe).unwrap(), None);
+            assert!(check_apart(&pretend("99.0.0", folder.join("nothing")), exe).is_err(), "it has looked itself");
+        }
         let broken = check(&pretend("99.0.0", junk.clone()), &exe).unwrap();
         assert_eq!(broken, Some(News::Available("99.0.0".into())));
         let honest = pretend("99.0.0", junk.clone());

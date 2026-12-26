@@ -315,6 +315,14 @@ pub fn say(title: &str, text: &str) {
     unsafe { MessageBoxW(None, &HSTRING::from(text), &HSTRING::from(title), flags) };
 }
 
+/// Drawing the window leaves almost half a megabyte in the caches of the heap, and Windows doesn't take it back itself.
+pub fn give_memory_back() {
+    // HEAP_OPTIMIZE_RESOURCES_INFORMATION: the version and no flags.
+    let optimize = [1u32, 0];
+    let size = size_of_val(&optimize);
+    let _ = unsafe { HeapSetInformation(None, HeapOptimizeResources, Some(optimize.as_ptr() as _), size) };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

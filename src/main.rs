@@ -15,6 +15,9 @@ fn main() {
         let _ = writeln!(std::io::stdout(), "{}", update::VERSION);
         return;
     }
+    if std::env::args().any(|a| a == update::CHECK) {
+        std::process::exit(update::glance(&(Box::new(update::download) as update::Fetch)));
+    }
     let windows = shell::Windows::current();
     if !windows.suits() {
         let lang = Lang::system();

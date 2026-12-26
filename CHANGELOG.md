@@ -13,6 +13,7 @@ Versions follow [Semantic Versioning](https://semver.org). What users will notic
 - Anybody can build the same BudsBar.exe as in the release, byte for byte, and check it with the SHA-256.
 - Technics EAH-AZ, Sennheiser Accentum True Wireless and Open, HyperX Cirro Buds Pro and Skullcandy Dime, Indy and Sesh Evo are drawn as earbuds, not as over-ear headphones, and the first forecast uses their own battery life. Skullcandy Crusher Evo has its own battery life too.
 - A damaged message from Galaxy Buds or a Fast Pair model no longer stops the charge from updating.
+- Less memory: about 4 MB instead of 5 after the first check for updates. The check runs in a process of its own for a moment, and closing the window gives back what drawing took.
 
 ## 0.5.0 - 2026-12-25
 
