@@ -4,12 +4,15 @@ Versions follow [Semantic Versioning](https://semver.org). What users will notic
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-26
+
 - The texts of the interface are formal now, in all 13 languages.
 - While the headphones charge in the closed case, the widget and the window show about how much they have by now and when they will be full. BudsBar learns the speed from your headphones.
 - The page with the chart tells how the battery life has changed over the months. The first comparison appears after two months.
 - When Windows only tells one common charge, the forecast uses what was learned about each earbud. Before that it started from the specs.
 - Anybody can build the same BudsBar.exe as in the release, byte for byte, and check it with the SHA-256.
 - Technics EAH-AZ, Sennheiser Accentum True Wireless and Open, HyperX Cirro Buds Pro and Skullcandy Dime, Indy and Sesh Evo are drawn as earbuds, not as over-ear headphones, and the first forecast uses their own battery life. Skullcandy Crusher Evo has its own battery life too.
+- A damaged message from Galaxy Buds or a Fast Pair model no longer stops the charge from updating.
 
 ## 0.5.0 - 2026-12-25
 
