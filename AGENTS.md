@@ -52,7 +52,7 @@ Visual Studio and the Windows SDK are not needed.
 - **No personal data** in tests, logs and issues: no Bluetooth addresses, no serial numbers, no device names with people's names, no paths with a user name.
 - Comments explain why, not what. English, short sentences. No `unwrap` on anything that comes from outside: the program must survive garbage from the radio and a broken settings file.
 - One change per pull request. A commit starts with a verb: `Add`, `Fix`, `Draw`. If users will notice it, add a line to `CHANGELOG.md` under "Unreleased".
-- Don't change the version, don't make tags or releases: maintainers do that.
+- Don't change the version, don't make tags or releases: maintainers do that. If a maintainer asks you for a release, follow [docs/publishing.ru.md](docs/publishing.ru.md) from the first step.
 
 ## Before you say it is done
 
