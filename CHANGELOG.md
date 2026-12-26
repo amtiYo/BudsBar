@@ -5,6 +5,7 @@ Versions follow [Semantic Versioning](https://semver.org). What users will notic
 ## Unreleased
 
 - The texts of the interface are formal now, in all 13 languages.
+- When Windows only tells one common charge, the forecast uses what was learned about each earbud. Before that it started from the specs.
 - Anybody can build the same BudsBar.exe as in the release, byte for byte, and check it with the SHA-256.
 
 ## 0.5.0 - 2026-12-25

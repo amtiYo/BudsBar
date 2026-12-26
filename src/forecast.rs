@@ -2,7 +2,8 @@
 //!
 //! A worn battery drains unevenly, faster at the bottom, so the speed is kept separately for every 10% and for
 //! each earbud. Until there is enough data of its own, a part of the charge leans on the same part of the other
-//! earbud, then on the average speed, and that one on the battery life from the specs.
+//! earbud, then on the average speed, and that one on the battery life from the specs. When only one common
+//! charge is known, it leans on the earbud that drains faster: that is the one Windows tells about.
 //!
 //! Loud music or a call drains faster than usual. How far today is from the usual speed is watched
 //! separately, see `Pace`.
@@ -10,7 +11,7 @@
 //! All the "trust periods" are given in percent of charge, not in hours: over-ear headphones
 //! last ten times longer than earbuds and learn that many times slower.
 
-use crate::status::{LEFT, RIGHT, Status};
+use crate::status::{LEFT, RIGHT, Status, WHOLE};
 
 pub const BANDS: usize = 10;
 /// A new pair of Buds2 Pro with noise cancelling. For the others the table of models sets it.
@@ -180,21 +181,34 @@ impl Forecast {
         Self { curves, prior: hours / 100.0, anchors: [None; 3], pace: Pace::default() }
     }
 
+    /// The earbud that empties first. None until something is known about at least one of them.
+    fn weaker(&self) -> Option<usize> {
+        let known = [LEFT, RIGHT].iter().any(|&side| self.curves[side].observed() > 0.0);
+        let full = |side| minutes(&self.times(side), 100);
+        known.then(|| if full(LEFT) < full(RIGHT) { LEFT } else { RIGHT })
+    }
+
     fn average(&self, side: usize) -> f32 {
-        let other = other(side).map_or(self.prior, |other| self.curves[other].average(self.prior));
+        let other = match other(side) {
+            Some(other) => self.curves[other].average(self.prior),
+            None => self.weaker().map_or(self.prior, |weaker| self.average(weaker)),
+        };
         self.curves[side].average(other)
     }
 
     /// Hours per percent in every part of the charge, as usual.
     fn times(&self, side: usize) -> [f32; BANDS] {
         let average = self.average(side);
-        let expected = other(side).map_or([average; BANDS], |other| {
+        let (shape, theirs) = if let Some(other) = other(side) {
             // The batteries of a pair are of the same age, so their curves have the same shape.
-            let curve = &self.curves[other];
-            let theirs = curve.average(self.prior);
-            curve.times([theirs; BANDS]).map(|time| time * average / theirs)
-        });
-        self.curves[side].times(expected)
+            let theirs = self.curves[other].average(self.prior);
+            (self.curves[other].times([theirs; BANDS]), theirs)
+        } else if let Some(weaker) = self.weaker() {
+            (self.times(weaker), self.average(weaker))
+        } else {
+            ([average; BANDS], average)
+        };
+        self.curves[side].times(shape.map(|time| time * average / theirs))
     }
 
     /// The same, but the way it goes today.
@@ -266,8 +280,7 @@ impl Forecast {
                     percent: unit.percent,
                     minutes: (minutes(&times, unit.percent) - spent).max(0.0),
                     rate: 1.0 / times[band],
-                    trusted: self.curves[side].observed() >= TRUST_DROP
-                        && (band >= BOTTOM || self.measured(side, band)),
+                    trusted: self.observed(side) >= TRUST_DROP && (band >= BOTTOM || self.measured(side, band)),
                     side,
                 }
             })
@@ -278,10 +291,16 @@ impl Forecast {
         ((minutes + ROUNDING) / match_minutes) as u32
     }
 
-    /// This part of the charge was measured on this earbud or on the other one.
+    /// How many percent of discharge the forecast for this battery is built on.
+    fn observed(&self, side: usize) -> f32 {
+        let own = self.curves[side].observed();
+        if side == WHOLE { self.weaker().map_or(own, |weaker| own + self.curves[weaker].observed()) } else { own }
+    }
+
+    /// This part of the charge was measured on this battery or on one that it leans on.
     fn measured(&self, side: usize, band: usize) -> bool {
         let known = |side: usize| self.curves[side].bands[band].measured();
-        known(side) || other(side).is_some_and(known)
+        known(side) || other(side).map_or(known(LEFT) || known(RIGHT), known)
     }
 
     /// How many minutes every ten percent usually last, bottom up.
@@ -453,6 +472,25 @@ mod tests {
         young.curves.iter_mut().for_each(|c| c.bands[..BOTTOM].fill(Band::default()));
         assert!(young.estimate(&both(60, 60), 0.0).unwrap().trusted);
         assert!(!young.estimate(&both(10, 10), 0.0).unwrap().trusted);
+    }
+
+    /// The exact source is busy, and Windows reports one number for both: what was learned still counts.
+    #[test]
+    fn common_charge_leans_on_the_pair() {
+        let mut curves = worn_out();
+        curves[LEFT].bands[5].hours = 1.0;
+        let pair = Forecast::new(DEFAULT_HOURS, curves);
+        let weaker = pair.estimate(&both(60, 60), 0.0).unwrap();
+        let common = pair.estimate(&Status::whole(60), 0.0).unwrap();
+        assert!((common.minutes - weaker.minutes).abs() < 0.1, "{common:?}, {weaker:?}");
+        assert!(common.trusted && weaker.side == LEFT);
+        // Its own data counts more.
+        let mut own = pair.clone();
+        own.curves[WHOLE].bands[5] = Band { drop: 40.0, hours: 1.2 };
+        assert!(own.estimate(&Status::whole(60), 0.0).unwrap().minutes < common.minutes - 8.0);
+        // Headphones that never had two batteries know nothing yet.
+        let over_ear = Forecast::new(30.0, Curves::default()).estimate(&Status::whole(50), 0.0).unwrap();
+        assert!((over_ear.minutes - 900.0).abs() < 1.0 && !over_ear.trusted, "{over_ear:?}");
     }
 
     /// A call drains twice as fast as music: the forecast has to follow today, and the habit comes back later.
