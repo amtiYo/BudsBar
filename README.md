@@ -21,8 +21,9 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/en/hero-dark.png">
-    <img src="docs/images/en/hero-light.png" width="495" alt="The widget on the taskbar and the window above it: 78%, 4 h 16 min left">
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/images/en/hero-dark.png">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/en/hero-light.png">
+    <img src="docs/images/en/film.webp" width="495" alt="A walk through BudsBar: the window over the widget, the battery chart, the settings, languages, the charge going down, charging in the case, the light theme and other headphones">
   </picture>
 </p>
 
@@ -54,6 +55,8 @@
 - The widget shows the charge of one earbud or of both, and the second line can be turned off.
 - Half an hour before the end, or whenever you choose, the widget turns red and a short sound plays. Nothing pops up over a full-screen game.
 - The chart shows how many minutes every ten percent lasts, for the left and the right earbud separately. A worn battery loses its last percents several times faster, and here it is visible.
+- While they charge in the closed case, the widget shows about how much they have by now, and the window tells when they will be full. BudsBar learns the speed from your headphones.
+- After two months the chart also tells how the battery life has changed.
 - 13 languages, light, dark and high-contrast themes, any scale, taskbar at any edge of the screen.
 
 <p align="center">

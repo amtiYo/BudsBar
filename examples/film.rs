@@ -1,6 +1,6 @@
 //! Films the interface for the README: the same drawing code, timings and clicks as in the program, frame by frame.
 //! Nothing is taken from the screen, so there is no foreign cursor and no windows of other people in it.
-//!   cargo run --release --example film -- <scale> <round|square> > frames.bgra
+//!   cargo run --release --example film -- <scale> <round|square> <en|ru|...> > frames.bgra
 //! The size of a frame goes to stderr. Sixty frames a second, BGRA with premultiplied alpha.
 
 mod shared;
@@ -97,6 +97,7 @@ struct Film<W: Write> {
     scale: f32,
     round: bool,
     gfx: Gfx,
+    home: Lang,
     now: f32,
     /// What the headphones report.
     name: &'static str,
@@ -130,7 +131,8 @@ fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let scale = args.next().and_then(|a| a.parse().ok()).unwrap_or(2.5);
     let round = args.next().is_none_or(|a| a != "square");
-    let mut film = Film::new(std::io::BufWriter::new(std::io::stdout().lock()), scale, round)?;
+    let lang = args.next().map_or(Lang::ENGLISH, |tag| Lang::find(&tag).expect("a language from src/lang"));
+    let mut film = Film::new(std::io::BufWriter::new(std::io::stdout().lock()), scale, round, lang)?;
     film.play()
 }
 
@@ -140,7 +142,7 @@ fn pair(left: u8, right: u8, placement: Placement) -> Status {
 }
 
 impl<W: Write> Film<W> {
-    fn new(out: W, scale: f32, round: bool) -> Result<Self> {
+    fn new(out: W, scale: f32, round: bool, lang: Lang) -> Result<Self> {
         let model = recognize(MINE, 0, None).unwrap();
         let forecast = Forecast::new(model.hours, CURVES.map(parse_curve));
         let mark = |month, minutes: [f32; 3]| Mark { month, minutes: minutes.map(Some) };
@@ -150,14 +152,15 @@ impl<W: Write> Film<W> {
             out,
             scale,
             round,
-            gfx: Gfx::new(Lang::ENGLISH)?,
+            gfx: Gfx::new(lang)?,
+            home: lang,
             now: 0.0,
             name: MINE,
             clock: 21.0 * 60.0 + 40.0,
             refilled: None,
             wear: Wear { marks: vec![mark(680, [300.0, 300.0, 1500.0]), mark(692, [264.0, 285.0, 1390.0])] },
             view: view::build(&view::Input {
-                lang: Lang::ENGLISH,
+                lang,
                 looks: Looks { form: model.form, case: model.case },
                 waiting: Waiting::Away,
                 status: None,
@@ -229,8 +232,8 @@ impl<W: Write> Film<W> {
         // The languages.
         self.press(Action::OpenLanguages)?;
         self.wait(0.15)?;
-        for tag in ["de", "ja", "en"] {
-            self.press(Action::Language(Lang::find(tag)))?;
+        for lang in [Lang::find("de"), Lang::find("ja"), Some(self.home)] {
+            self.press(Action::Language(lang))?;
             self.wait(0.3)?;
         }
         self.press(Action::Back)?;
@@ -388,7 +391,7 @@ impl<W: Write> Film<W> {
             Action::Percents(percents) => self.settings.percents = percents,
             Action::Language(lang) => {
                 self.settings.language = lang;
-                self.gfx.lang = lang.unwrap_or(Lang::ENGLISH);
+                self.gfx.lang = lang.unwrap_or(self.home);
             }
             _ => {}
         }
@@ -588,10 +591,12 @@ fn overlay(frame: &mut Picture, part: &Picture, left: i32, top: i32) {
     }
 }
 
-/// The plain arrow of Windows, drawn by its distance to the outline.
+/// An arrow without a tail and with round corners, drawn by its distance to the outline.
+/// The shape follows Windows 11 Cursors Concept by Jepri Creations, who asks for a credit: <https://www.deviantart.com/jepricreations>
 fn cursor(frame: &mut Picture, at: (f32, f32), scale: f32) {
-    const ARROW: [(f32, f32); 7] =
-        [(0.0, 0.0), (0.0, 16.0), (3.7, 12.6), (6.1, 18.2), (8.5, 17.2), (6.1, 11.7), (11.2, 11.7)];
+    /// Everything within this distance from the inner shape belongs to the arrow: that rounds the corners.
+    const ROUND: f32 = 2.5;
+    const ARROW: [(f32, f32); 4] = [(2.55, 2.58), (2.48, 13.92), (5.55, 11.36), (10.27, 10.02)];
     let distance = |x: f32, y: f32| {
         let (mut nearest, mut inside) = (f32::MAX, false);
         for (i, a) in ARROW.iter().enumerate() {
@@ -603,19 +608,19 @@ fn cursor(frame: &mut Picture, at: (f32, f32), scale: f32) {
                 inside = !inside;
             }
         }
-        if inside { -nearest } else { nearest }
+        (if inside { -nearest } else { nearest }) - ROUND
     };
     let (left, top) = (at.0 * scale, at.1 * scale);
     let size = |v: f32| (v * scale) as i32;
     for y in (top as i32 - size(5.0)).max(0)..(top as i32 + size(27.0)).min(frame.height as i32) {
-        for x in (left as i32 - size(5.0)).max(0)..(left as i32 + size(20.0)).min(frame.width as i32) {
+        for x in (left as i32 - size(5.0)).max(0)..(left as i32 + size(24.0)).min(frame.width as i32) {
             let (dx, dy) = ((x as f32 + 0.5 - left) / scale, (y as f32 + 0.5 - top) / scale);
             let d = distance(dx, dy);
             let cover = |edge: f32| ((edge - d) * scale + 0.5).clamp(0.0, 1.0);
-            let shade = 0.28 * (1.0 - distance(dx - 0.8, dy - 1.4) / 4.0).clamp(0.0, 1.0).powi(2);
-            let (dark, light) = (cover(0.9), cover(0.0));
+            let shade = 0.16 * (1.0 - distance(dx - 0.6, dy - 0.9) / 3.7).clamp(0.0, 1.0).powi(2);
+            let (dark, light) = (cover(0.0), cover(-1.2));
             let pixel = &mut frame.pixels[y as usize * frame.width + x as usize];
-            let mix = |under: f32| (under * (1.0 - shade) * (1.0 - dark) + 20.0 * dark) * (1.0 - light) + 255.0 * light;
+            let mix = |under: f32| (under * (1.0 - shade) * (1.0 - dark)) * (1.0 - light) + 249.0 * light;
             *pixel = [mix(pixel[0] as f32) as u8, mix(pixel[1] as f32) as u8, mix(pixel[2] as f32) as u8, 255];
         }
     }
