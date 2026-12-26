@@ -167,6 +167,19 @@ fn main() -> windows::core::Result<()> {
             c.paint(sheet, |c| drop(ui::widget_page(c, page, &settings, toggles)));
             save(&c, &dir, &format!("flyout-widget{name}-{suffix}"));
         }
+        // The volume: under the mouse, under the keyboard, and dimmed together with the signal.
+        for (name, volume, signal, pointer) in [
+            ("hover", 100, true, Pointer { hover: Some(ui::Action::Volume), ..Default::default() }),
+            ("focus", 5, true, Pointer { focus: Some(ui::Action::Volume), ..Default::default() }),
+            ("off", 50, false, Pointer::default()),
+        ] {
+            let settings = Settings { volume, signal, ..Default::default() };
+            let toggles = ui::Toggles { signal: signal as u8 as f32, ..toggles };
+            let mut c = flyout(&gfx, ui::TALLEST)?;
+            let page = on(&theme, pointer, ui::TALLEST);
+            c.paint(sheet, |c| drop(ui::settings_page(c, page, &settings, toggles, ui::Notes::default())));
+            save(&c, &dir, &format!("flyout-settings-volume-{name}-{suffix}"));
+        }
         for (name, activity, shown) in
             [("", Activity::Episode, 1.0), ("-low", Activity::Trip, 1.0), ("-half", Activity::Podcast, 0.5)]
         {

@@ -30,6 +30,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
+/// The left button in the messages of the mouse. `windows` keeps it in a module that nothing else here needs.
+const MK_LBUTTON: usize = 1;
 pub const HUB_CLASS: PCWSTR = w!("BudsBar.Hub");
 /// A second launch of the program asks the first one to show its window. With wParam = 1 it doesn't take the focus.
 pub const WM_OPEN: u32 = WM_APP + 1;
@@ -521,7 +523,7 @@ impl App {
             self.moved();
         }
         if self.alarm.check(&self.view) && self.store.settings.signal {
-            sound::play();
+            sound::play(self.store.settings.volume);
             if !shell::fullscreen_app() && self.open.target() == 0.0 {
                 self.show_flyout(Page::Main, false);
                 unsafe { SetTimer(Some(self.hub), TIMER_AUTOCLOSE, AUTOCLOSE_MS, None) };
@@ -866,7 +868,9 @@ impl App {
             }
             Action::Band(_) => return,
             Action::Back => return self.turn_page(self.page.parent()),
-            Action::PlaySignal => return sound::play(),
+            Action::PlaySignal => return sound::play(s.volume),
+            // It has moved already, what is left is to hear it and to remember it.
+            Action::Volume => sound::play(s.volume),
             Action::CopyReport => {
                 self.copied = shell::copy(self.hub, &self.report());
                 unsafe { SetTimer(Some(self.hub), TIMER_COPIED, COPIED_MS, None) };
@@ -992,6 +996,14 @@ impl App {
         self.hits.iter().rev().find(|h| h.rect.contains(x, y)).map(|h| h.action)
     }
 
+    fn drag_volume(&mut self, lparam: LPARAM) {
+        let volume = ui::volume_at(lparam.0 as i16 as f32 / self.taskbar.map_or(1.0, |b| b.scale));
+        if volume != self.store.settings.volume {
+            self.store.settings.volume = volume;
+            self.paint_flyout();
+        }
+    }
+
     fn point(&mut self, hover: Option<Action>, pressed: bool) {
         if (self.pointer.hover, self.pointer.pressed) != (hover, pressed) {
             (self.pointer.hover, self.pointer.pressed) = (hover, pressed);
@@ -1004,6 +1016,10 @@ impl App {
             VK_ESCAPE if self.list.target() > 0.5 => self.show_list(false),
             VK_ESCAPE if self.page != Page::Main => self.turn_page(self.page.parent()),
             VK_ESCAPE => self.close_flyout(),
+            VK_LEFT | VK_RIGHT if self.pointer.focus == Some(Action::Volume) => {
+                self.store.settings.change_volume(if key == VK_LEFT { -5 } else { 5 });
+                self.act(Action::Volume);
+            }
             VK_TAB | VK_DOWN | VK_UP | VK_RIGHT | VK_LEFT if !self.hits.is_empty() => {
                 let shift = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
                 // The room around an open list only closes it.
@@ -1202,6 +1218,14 @@ unsafe extern "system" fn flyout_proc(window: HWND, msg: u32, wparam: WPARAM, lp
         WM_MOUSEMOVE => {
             with(|app| {
                 track_leave(window);
+                if app.captured == Some(Action::Volume) {
+                    if wparam.0 & MK_LBUTTON != 0 {
+                        return app.drag_volume(lparam);
+                    }
+                    // Another window took the mouse away, and the button went up there.
+                    app.captured = None;
+                    app.store.save();
+                }
                 let hover = app.hit(lparam);
                 let hover = hover.filter(|h| app.captured.is_none_or(|c| c == *h));
                 app.point(hover, app.captured.is_some());
@@ -1216,12 +1240,17 @@ unsafe extern "system" fn flyout_proc(window: HWND, msg: u32, wparam: WPARAM, lp
                 app.captured = app.hit(lparam);
                 unsafe { SetCapture(window) };
                 app.point(app.captured, true);
+                if app.captured == Some(Action::Volume) {
+                    app.drag_volume(lparam);
+                }
             });
         }
         WM_LBUTTONUP => {
             with(|app| {
                 let _ = unsafe { ReleaseCapture() };
-                let target = app.captured.take().filter(|a| app.hit(lparam) == Some(*a));
+                let target = app.captured.take();
+                // The slider may be let go anywhere.
+                let target = target.filter(|a| *a == Action::Volume || app.hit(lparam) == Some(*a));
                 app.point(app.hit(lparam), false);
                 if let Some(action) = target {
                     app.act(action);

@@ -124,6 +124,7 @@ pub static TEXT: Text = Text {
     on_the_left: "Left",
     by_the_clock: "By the clock",
     low_sound: "Low battery sound",
+    volume: "Volume",
     autostart: "Start with Windows",
     auto_update: "Update automatically",
     hide_when_away: "Hide without headphones",

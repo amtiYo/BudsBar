@@ -96,6 +96,7 @@ pub static TEXT: Text = Text {
     on_the_left: "左側",
     by_the_clock: "時計の横",
     low_sound: "残量低下の通知音",
+    volume: "音量",
     autostart: "Windowsと同時に起動",
     auto_update: "自動で更新",
     hide_when_away: "未接続時は非表示",

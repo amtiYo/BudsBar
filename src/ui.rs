@@ -5,7 +5,7 @@ use crate::gfx::{Align, Canvas, Color, Font, Gfx, Rect};
 use crate::icons::{self, Fill};
 use crate::lang::{Lang, fill};
 use crate::models::Form;
-use crate::settings::{Activity, Percents, SecondLine, Settings};
+use crate::settings::{Activity, Percents, QUIETEST, SecondLine, Settings};
 use crate::theme::Theme;
 use crate::update;
 use crate::view::{Gauge, Kind, Level, Part, Usage, View};
@@ -176,7 +176,7 @@ pub fn main_height(v: &View) -> f32 {
 }
 
 pub const fn settings_height(updates: bool) -> f32 {
-    rows(if updates { 6 } else { 5 }) + FOOTER
+    rows(if updates { 7 } else { 6 }) + FOOTER
 }
 
 const TITLE: Font = Font::display(26.0);
@@ -218,6 +218,8 @@ pub enum Action {
     Shorter,
     Longer,
     Signal,
+    /// The slider. It is dragged, and once it is let go the signal plays.
+    Volume,
     PlaySignal,
     Autostart,
     AutoUpdate,
@@ -300,6 +302,33 @@ impl<'a> Page<'a> {
         self.c.fill(Rect::new(x - r, y - r, 2.0 * r, 2.0 * r), r, t.muted.mix(t.on_accent, on));
         if self.pointer.focus == Some(action) {
             self.c.stroke(track.inflate(3.0), 13.0, 2.0, t.text);
+        }
+    }
+
+    /// The slider of the volume, like the ones of Windows 11. One that is not `active` can't be moved.
+    fn slider(&mut self, y: f32, volume: u32, active: bool) {
+        let t = *self.t;
+        let share = (volume.clamp(QUIETEST, 100) - QUIETEST) as f32 / (100 - QUIETEST) as f32;
+        let x = SLIDER + THUMB + share * SLIDER_WAY;
+        // The thumb is translucent while the row is dimmed, so the track doesn't go under it.
+        let (from, to) = (x - THUMB, x + THUMB);
+        self.c.fill(Rect::new(SLIDER, y - 2.0, from - SLIDER, 4.0), 2.0, t.accent);
+        self.c.fill(Rect::new(to, y - 2.0, RIGHT - to, 4.0), 2.0, t.muted.fade(0.6));
+        let dot = |r: f32| Rect::new(x - r, y - r, 2.0 * r, 2.0 * r);
+        self.c.fill(dot(THUMB), THUMB, t.popup());
+        self.c.stroke(dot(THUMB), THUMB, 1.0, t.line);
+        let r = match self.pointer.hover == Some(Action::Volume) {
+            true if self.pointer.pressed => 4.5,
+            true => 6.5,
+            false => 5.5,
+        };
+        self.c.fill(dot(r), r, t.accent);
+        let rect = Rect::new(SLIDER, y - 16.0, RIGHT - SLIDER, 32.0);
+        if active {
+            self.hits.push(Hit { rect, action: Action::Volume });
+        }
+        if self.pointer.focus == Some(Action::Volume) {
+            self.c.stroke(Rect::new(SLIDER - 3.0, y - 13.0, rect.w + 6.0, 26.0), 13.0, 2.0, t.text);
         }
     }
 
@@ -400,6 +429,17 @@ impl<'a> Page<'a> {
         self.label(text, y);
         self.c.text(glyph::NEXT, Font::icon(12.0), RIGHT - 6.0, y, Align::Center, self.t.muted);
     }
+}
+
+/// Where the slider of the volume begins, the radius of its thumb and how far the thumb goes.
+const SLIDER: f32 = RIGHT - 126.0;
+const THUMB: f32 = 9.0;
+const SLIDER_WAY: f32 = RIGHT - SLIDER - 2.0 * THUMB;
+
+/// The volume under the mouse, in steps of five.
+pub fn volume_at(x: f32) -> u32 {
+    let share = ((x - SLIDER - THUMB) / SLIDER_WAY).clamp(0.0, 1.0);
+    QUIETEST + (share * (100 - QUIETEST) as f32 / 5.0).round() as u32 * 5
 }
 
 /// Some languages need a long sentence for a workout: it is set a bit smaller, to stand in one line.
@@ -639,7 +679,19 @@ pub fn settings_page(c: &mut Canvas, sheet: Sheet, s: &Settings, on: Toggles, no
     y += STEP;
     p.label(lang.low_sound, y);
     p.toggle(y, on.signal, Action::Signal);
-    p.icon_button(glyph::VOLUME, (RIGHT - 64.0, y), Action::PlaySignal);
+
+    // The row stays when the signal is off: otherwise the ones below would jump.
+    y += STEP;
+    let opacity = p.c.opacity;
+    p.c.opacity = opacity * (0.4 + 0.6 * on.signal);
+    p.label(lang.volume, y);
+    if s.signal {
+        p.icon_button(glyph::VOLUME, (SLIDER - 22.0, y), Action::PlaySignal);
+    } else {
+        p.c.text(glyph::VOLUME, GLYPH, SLIDER - 22.0, y, Align::Center, t.text);
+    }
+    p.slider(y, s.volume, s.signal);
+    p.c.opacity = opacity;
 
     y += STEP;
     p.label(lang.autostart, y);
@@ -742,6 +794,12 @@ pub fn language_page(c: &mut Canvas, sheet: Sheet, s: &Settings) -> Vec<Hit> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn slider_reaches_both_ends() {
+        assert_eq!([-50.0, SLIDER, RIGHT, WIDTH + 50.0].map(volume_at), [5, 5, 100, 100]);
+        assert_eq!(volume_at(SLIDER + THUMB + SLIDER_WAY * 45.0 / 95.0), 50);
+    }
+
     /// Room for a text next to what stands in the same row.
     #[test]
     fn every_language_fits() {
@@ -839,8 +897,8 @@ mod tests {
             check(lang.widget, header, whole - 34.0);
             check(lang.warn_at, BODY, whole - 140.0);
             check(&fill(lang.minutes, [("m", "180")]), BODY, 62.0);
-            check(lang.low_sound, BODY, whole - 88.0);
-            [lang.autostart, lang.auto_update, lang.hide_when_away]
+            check(lang.volume, BODY, SLIDER - 40.0 - MARGIN - 8.0);
+            [lang.low_sound, lang.autostart, lang.auto_update, lang.hide_when_away]
                 .iter()
                 .for_each(|text| check(text, BODY, whole - 52.0));
             check(lang.copied, CAPTION, gfx.width(lang.copy_report, CAPTION).ceil());

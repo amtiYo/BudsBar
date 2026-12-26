@@ -136,6 +136,7 @@ pub static TEXT: Text = Text {
     on_the_left: "Слева",
     by_the_clock: "У часов",
     low_sound: "Звук при низком заряде",
+    volume: "Громкость",
     autostart: "Запускать вместе с Windows",
     auto_update: "Обновлять автоматически",
     hide_when_away: "Скрывать без наушников",

@@ -136,6 +136,7 @@ pub static TEXT: Text = Text {
     on_the_left: "Links",
     by_the_clock: "Neben der Uhr",
     low_sound: "Ton bei niedrigem Akku",
+    volume: "Lautstärke",
     autostart: "Mit Windows starten",
     auto_update: "Automatisch aktualisieren",
     hide_when_away: "Ohne Kopfhörer ausblenden",

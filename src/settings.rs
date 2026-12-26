@@ -69,6 +69,8 @@ pub struct Settings {
     /// The widget stands at the far end of the taskbar and not by the clock.
     pub corner: bool,
     pub signal: bool,
+    /// How loud the signal is, in percent of the loudest one.
+    pub volume: u32,
     pub hide_when_away: bool,
     pub auto_update: bool,
     /// None follows Windows.
@@ -95,10 +97,21 @@ impl Settings {
         if self.in_time { self.warn_minutes } else { self.length() }
     }
 
+    pub fn change_volume(&mut self, by: i32) {
+        self.volume = audible(self.volume.saturating_add_signed(by));
+    }
+
     pub fn change_enough(&mut self, by: i32) {
         let minutes = if self.in_time { &mut self.warn_minutes } else { &mut self.lengths[self.activity as usize] };
         *minutes = in_range(minutes.saturating_add_signed(by));
     }
+}
+
+/// The signal never gets silent this way: there is a switch for that.
+pub const QUIETEST: u32 = 5;
+
+fn audible(volume: u32) -> u32 {
+    volume.clamp(QUIETEST, 100)
 }
 
 impl Default for Settings {
@@ -112,6 +125,7 @@ impl Default for Settings {
             second_line: SecondLine::Matches,
             corner: false,
             signal: true,
+            volume: 50,
             hide_when_away: false,
             auto_update: true,
             language: None,
@@ -245,6 +259,7 @@ impl Store {
             ("warn_minutes", s.warn_minutes),
             ("corner", s.corner as u32),
             ("signal", s.signal as u32),
+            ("volume", s.volume),
             ("hide_when_away", s.hide_when_away as u32),
             ("auto_update", s.auto_update as u32),
         ] {
@@ -338,6 +353,7 @@ fn parse(text: &str) -> (Settings, Vec<Memory>) {
             }
             "corner" => s.corner = value == "1",
             "signal" => s.signal = value != "0",
+            "volume" => s.volume = value.parse().map_or(s.volume, audible),
             "hide_when_away" => s.hide_when_away = value == "1",
             "auto_update" => s.auto_update = value != "0",
             "language" => s.language = Lang::find(value),
@@ -442,6 +458,7 @@ mod tests {
             second_line: SecondLine::Time,
             corner: true,
             signal: false,
+            volume: 85,
             hide_when_away: true,
             auto_update: false,
             language: Lang::find("pt-BR"),
@@ -468,6 +485,17 @@ mod tests {
         let (settings, devices) = parse(text);
         assert_eq!((settings.lengths[0], settings.second_line), (180, SecondLine::Matches));
         assert_eq!(devices, [Memory::new(0, Form::Bean)]);
+    }
+
+    #[test]
+    fn volume_stays_audible() {
+        let read = |text| parse(text).0.volume;
+        assert_eq!(["", "volume=x", "volume=-5", "volume=0", "volume=900"].map(read), [50, 50, 50, 5, 100]);
+        let mut settings = Settings { volume: 95, ..Default::default() };
+        settings.change_volume(10);
+        assert_eq!(settings.volume, 100);
+        settings.change_volume(-200);
+        assert_eq!(settings.volume, QUIETEST);
     }
 
     #[test]

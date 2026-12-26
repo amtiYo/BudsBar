@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org). What users will notic
 
 ## Unreleased
 
+- The volume of the low battery sound can be changed in the settings. The usual volume is in the middle, and moving the slider plays the sound.
+
 ## 0.6.0 - 2026-12-26
 
 - The texts of the interface are formal now, in all 13 languages.
