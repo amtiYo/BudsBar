@@ -43,7 +43,7 @@ Visual Studio and the Windows SDK are not needed.
 
 - **Stay light.** The exe is under 1 MB, the process takes about 4 MB of its own memory and no processor time while nothing changes. No new dependencies, no timers that poll, no redrawing of what hasn't changed. If a change adds memory or size, write how much in the pull request.
 - **Never send anything to the headphones** and never add network requests. The only ones are in `update.rs`, and [PRIVACY.md](PRIVACY.md) promises that.
-- **Texts live only in `src/lang`.** A new line goes into every language file: the compiler finds the missing ones, and `every_language_fits` checks that they fit. Say in the pull request which translations a machine made.
+- **Texts live only in `src/lang`.** A new line goes into every language file: the compiler finds the missing ones, and `every_language_fits` checks that they fit. The tone is formal and neutral: no familiar address ("ты", "du", "tú"), no colloquial words, no jokes. Say in the pull request which translations a machine made.
 - **Keep logic apart from Windows.** What can be tested without a window goes to `view.rs`, `forecast.rs`, `raster.rs` or a source, with a test next to it.
 - **Look at what you changed.** After any change in the interface run `snapshot` and open the pictures: light, dark and high contrast, and a long language such as German.
 - **Don't guess protocols.** A new offset or message needs a source or a recorded frame. Without real headphones write "not tested on a real pair".

@@ -476,7 +476,7 @@ mod tests {
         let looks = Looks { form: Form::OverEar, case: CaseShape::Pocket };
         let v = show(&Status::whole(80), &Forecast::new(30.0, Default::default()), looks);
         assert_eq!((v.level, v.percent, v.title.as_str()), (Level::Good, Some(80), "Enough for 36 games"));
-        assert_eq!((v.detail.as_str(), v.footer.as_str()), ("About 24 h left", "Uses about 3.3% an hour"));
+        assert_eq!((v.detail.as_str(), v.footer.as_str()), ("About 24 h left", "Drain: about 3.3% per hour"));
         assert_eq!(v.parts.iter().map(|p| p.kind).collect::<Vec<_>>(), [Kind::Whole], "they have no case");
     }
 
@@ -487,7 +487,7 @@ mod tests {
         assert_eq!((v.level, v.percent, v.second.as_deref()), (Level::Good, Some(61), Some("4 games")));
         assert_eq!(v.title, "Enough for 4 games");
         assert_eq!(v.detail, "About 3 h 3 min left, until 19:23");
-        assert_eq!(v.footer, "Uses about 20% an hour");
+        assert_eq!(v.footer, "Drain: about 20% per hour");
     }
 
     #[test]
@@ -507,15 +507,15 @@ mod tests {
         // It warns half an hour before the end, and gets yellow an hour before it.
         let low = |percent| Status::pair(bud(percent), bud(percent), None);
         assert_eq!(say(&low(18)).0, Level::LastMatch);
-        let detail = "Better charge now, lasts until 16:47";
+        let detail = "Charging recommended, lasts until 16:47";
         assert_eq!(say(&low(9)), line(Level::Low, "27 min left", detail, "27 min"));
 
         let both = |unit| Status::pair(unit, unit, None);
         let off = |percent| both(placed(percent, Placement::Out, false));
         assert_eq!(say(&off(61)), line(Level::Resting, "Taken off", "About 3 h 3 min left", "3 h 3 m"));
-        assert_eq!(say(&off(9)).2, "27 min left, better charge now");
+        assert_eq!(say(&off(9)).2, "27 min left, charging recommended");
         let filling = both(placed(40, Placement::InCase, true));
-        assert_eq!(say(&filling).2, "About 2 h of charge already");
+        assert_eq!(say(&filling).2, "Enough for about 2 h");
     }
 
     #[test]
@@ -542,7 +542,10 @@ mod tests {
             let v = show_in(Lang::find(tag).unwrap(), &status, &Forecast::default(), LOOKS);
             [v.title, v.detail, v.footer]
         };
-        assert_eq!(say("ru"), ["Хватит на 4 игры", "Ещё примерно 3 ч 3 мин, до 19:23", "Расход примерно 20% в час"]);
+        assert_eq!(
+            say("ru"),
+            ["Хватит на 4 игры", "Осталось примерно 3 ч 3 мин, до 19:23", "Расход примерно 20% в час"]
+        );
         assert_eq!(
             say("uk"),
             ["Вистачить на 4 гри", "Ще приблизно 3 год 3 хв, до 19:23", "Витрата приблизно 20% на годину"]
@@ -589,7 +592,7 @@ mod tests {
         assert_eq!((v.level, v.title.as_str()), (Level::LastMatch, "Enough for one game"));
         let v = view(bud(10), bud(30));
         assert_eq!((v.level, v.second.as_deref()), (Level::Low, Some("charge now")));
-        assert_eq!(v.detail, "30 min left, better charge now");
+        assert_eq!(v.detail, "30 min left, charging recommended");
     }
 
     #[test]
@@ -612,12 +615,12 @@ mod tests {
         let v = view(out(61), out(90));
         assert_eq!((v.level, v.percent, v.second.as_deref()), (Level::Resting, Some(61), Some("4 games")));
         assert_eq!((v.title.as_str(), v.detail.as_str()), ("Taken off", "Enough for 4 games, about 3 h 3 min"));
-        assert_eq!(v.footer, "Usually uses about 20% an hour");
+        assert_eq!(v.footer, "Usual drain: about 20% per hour");
         assert_eq!(v.buds.map(|b| b.1), [false, false], "both are gray");
         // Low charge: a good time to charge them, but there is nobody to beep at.
         let v = view(out(10), out(30));
         assert_eq!((v.level, v.second.as_deref()), (Level::Low, Some("charge now")));
-        assert_eq!(v.detail, "Not enough for one game, time to charge");
+        assert_eq!(v.detail, "Not enough for one game, charging required");
         assert!(!Alarm::default().check(&v));
         // One is in the ear: playing as usual.
         let v = view(bud(61), out(20));
@@ -686,7 +689,7 @@ mod tests {
         let usage = |f: &Forecast| show(&Status::pair(bud(80), bud(80), None), f, LOOKS).usage.unwrap();
         let fresh = usage(&forecast);
         assert_eq!(fresh.batteries.iter().map(|b| b.name).collect::<Vec<_>>(), ["Left", "Right"]);
-        assert_eq!(fresh.note(None, EN), "From the specs for now, will adjust");
+        assert_eq!(fresh.note(None, EN), "Based on specifications, will be refined");
 
         // The last ten percent of the left one go in 12 minutes, the rest has not been seen yet.
         forecast.curves[LEFT].bands[0] = Band { drop: 40.0, hours: 0.8 };
@@ -694,13 +697,13 @@ mod tests {
         let left = &some.batteries[0];
         assert!((left.minutes(None) - forecast.full_minutes(LEFT)).abs() < 0.01);
         assert!(left.minutes(Some(0)) < 16.0 && left.stretches[0].measured && !left.stretches[1].measured);
-        assert_eq!(some.note(None, EN), "Empty bar: little data yet");
-        assert_eq!(some.note(Some(0), EN), "Little data yet, this is a guess", "nothing is known about the right one");
+        assert_eq!(some.note(None, EN), "Empty bar: not enough data");
+        assert_eq!(some.note(Some(0), EN), "Limited data, this is an estimate", "nothing is known about the right one");
 
         for side in [LEFT, RIGHT] {
             forecast.curves[side].bands = [Band { drop: 15.0, hours: 1.0 }; BANDS];
         }
-        assert_eq!(usage(&forecast).note(Some(4), EN), "Uses 15% and 15% an hour");
+        assert_eq!(usage(&forecast).note(Some(4), EN), "Drain: 15% and 15% per hour");
         assert_eq!(
             [None, Some(0), Some(9)].map(|b| Usage::range(b, EN)),
             ["From 100% to 0%", "From 10% to 0%", "From 100% to 90%"]
