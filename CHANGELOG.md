@@ -7,7 +7,7 @@ Versions follow [Semantic Versioning](https://semver.org). What users will notic
 ## 0.6.0 - 2026-12-26
 
 - The texts of the interface are formal now, in all 13 languages.
-- While the headphones charge in the closed case, the widget and the window show about how much they have by now and when they will be full. BudsBar learns the speed from your headphones.
+- While the headphones charge in the closed case, the widget and the window show about how much they have by now and when they will be full. BudsBar learns the speed from your headphones. This has not been tested on a real pair yet.
 - The page with the chart tells how the battery life has changed over the months. The first comparison appears after two months.
 - When Windows only tells one common charge, the forecast uses what was learned about each earbud. Before that it started from the specs.
 - Anybody can build the same BudsBar.exe as in the release, byte for byte, and check it with the SHA-256.
