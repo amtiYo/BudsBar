@@ -99,6 +99,23 @@ pub struct View {
     pub usage: Option<Usage>,
 }
 
+impl View {
+    /// Itself with the charge somewhere on the way to another state: a new change goes on from what is seen.
+    pub fn toward(&self, to: &Self, done: f32) -> Self {
+        let mix = |a: f32, b: f32| a + (b - a) * done;
+        let mut seen = to.clone();
+        for (bud, from) in seen.buds.iter_mut().zip(self.buds) {
+            bud.0 = mix(from.0, bud.0);
+        }
+        if let (Some(gauge), Some(from)) = (&mut seen.gauge, self.gauge)
+            && gauge.cells == from.cells
+        {
+            gauge.left = mix(from.left, gauge.left);
+        }
+        seen
+    }
+}
+
 /// The chart: how long every ten percent of each battery lasts.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Usage {

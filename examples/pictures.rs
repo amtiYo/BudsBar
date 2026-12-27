@@ -11,7 +11,7 @@ use budsbar::models::recognize;
 use budsbar::settings::{Activity, Percents, Settings, parse_curve};
 use budsbar::status::{Placement, Status, Unit};
 use budsbar::theme::Theme;
-use budsbar::ui::{self, Bar, Fit, Notes, Pointer, Press, Sheet, Toggles};
+use budsbar::ui::{self, Bar, Fit, Motion, Notes, Pointer, Press, Sheet, Toggles};
 use budsbar::view::{self, Looks, View, Waiting};
 use shared::Picture;
 use std::path::PathBuf;
@@ -96,7 +96,7 @@ impl Set {
         let whole = Rect::new(0.0, 0.0, ui::WIDTH, height);
         let mut c = Canvas::new(&self.gfx, w, h, scale)?;
         c.paint(self.window, |c| {
-            draw(c, Sheet { theme: &self.theme, pointer: Pointer::default(), height });
+            draw(c, Sheet { theme: &self.theme, pointer: Pointer::default(), height, motion: Motion::default() });
             c.stroke(whole, 8.0, 1.0, self.theme.text.fade(0.14));
         });
         let mut picture = Picture::from(&c);

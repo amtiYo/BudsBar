@@ -13,7 +13,7 @@ use budsbar::refill::Refilled;
 use budsbar::settings::{Activity, Percents, Settings, parse_curve};
 use budsbar::status::{LEFT, Placement, RIGHT, Status, Unit};
 use budsbar::theme::Theme;
-use budsbar::ui::{self, Action, Bar, Fit, Hit, Notes, Pointer, Press, Sheet, Toggles};
+use budsbar::ui::{self, Action, Bar, Fit, Glow, Hit, Morph, Motion, Notes, Pointer, Press, Sheet, Slide, Toggles};
 use budsbar::view::{self, Looks, View, Waiting};
 use budsbar::wear::{Mark, Wear};
 use shared::Picture;
@@ -39,6 +39,10 @@ const CLOSE_MS: f32 = 140.0;
 const PAGE_MS: f32 = 220.0;
 const BARS_MS: f32 = 700.0;
 const HOVER_MS: f32 = 120.0;
+const LEAVE_MS: f32 = 220.0;
+const PRESS_MS: f32 = 80.0;
+const CHANGE_MS: f32 = 360.0;
+const TOLD_MS: f32 = 110.0;
 
 /// A battery about three years old: holds evenly and falls off a cliff at the end.
 const CURVES: [&str; 3] = [
@@ -65,6 +69,11 @@ impl Tween {
         if to != self.to {
             *self = Self { from: self.value(now), to, start: now, ms };
         }
+    }
+
+    /// From 0 to 1, starting now.
+    fn way(ms: f32, now: f32) -> Self {
+        Self { from: 0.0, to: 1.0, start: now, ms }
     }
 
     fn value(&self, now: f32) -> f32 {
@@ -112,6 +121,11 @@ struct Film<W: Write> {
     /// The last frame of the other theme fades away over the new one.
     fading: Option<(Picture, Tween)>,
     view: View,
+    /// What was seen before while `change` goes from 0 to 1.
+    was: Option<View>,
+    change: Tween,
+    /// Hours go by in seconds: only a new state is worth a transition, not every percent.
+    lapse: bool,
     page: Page,
     before: Page,
     turn: Tween,
@@ -120,6 +134,10 @@ struct Film<W: Write> {
     bars: Tween,
     list: Tween,
     over: Tween,
+    down: Tween,
+    glow: Vec<(Action, Tween, Tween)>,
+    slide: Option<(Action, Action, Tween)>,
+    told: (Option<usize>, Option<usize>, Tween),
     cursor: (f32, f32),
     pressed: bool,
     /// Clickable areas in the coordinates of the film.
@@ -175,6 +193,9 @@ impl<W: Write> Film<W> {
                 clock: 0.0,
                 tell: |_| String::new(),
             }),
+            was: None,
+            change: Tween::at(1.0),
+            lapse: false,
             status,
             forecast,
             settings,
@@ -188,13 +209,18 @@ impl<W: Write> Film<W> {
             bars: Tween::at(1.0),
             list: Tween::at(0.0),
             over: Tween::at(0.0),
+            down: Tween::at(0.0),
+            glow: Vec::new(),
+            slide: None,
+            told: (None, None, Tween::at(1.0)),
             cursor: (WIDTH - 62.0, HEIGHT - 20.0),
             pressed: false,
             hits: Vec::new(),
             button: Rect::new(0.0, 0.0, 0.0, 0.0),
         };
         film.refresh();
-        film.height = Tween::at(film.page_height());
+        // Nothing was there before the first frame.
+        (film.was, film.height) = (None, Tween::at(film.page_height()));
         let size = film.size();
         eprintln!("{}x{}", size.0, size.1);
         Ok(film)
@@ -373,6 +399,7 @@ impl<W: Write> Film<W> {
     }
 
     fn act(&mut self, action: Action) {
+        let chosen = ui::chosen(&self.settings, action);
         match action {
             Action::OpenUsage => {
                 self.bars = Tween::at(0.0);
@@ -396,6 +423,11 @@ impl<W: Write> Film<W> {
             }
             _ => {}
         }
+        if let (Some(from), Some(to)) = (chosen, ui::chosen(&self.settings, action))
+            && from != to
+        {
+            self.slide = Some((from, to, Tween::way(PAGE_MS, self.now)));
+        }
         self.refresh();
     }
 
@@ -418,7 +450,9 @@ impl<W: Write> Film<W> {
         let count = (seconds * FPS).round() as usize;
         for i in 1..=count {
             change(self, i as f32 / count as f32);
+            self.lapse = true;
             self.refresh();
+            self.lapse = false;
             self.shoot()?;
         }
         Ok(())
@@ -432,13 +466,13 @@ impl<W: Write> Film<W> {
         self.dark = dark;
         change(self);
         self.refresh();
-        self.height = Tween::at(self.page_height());
+        (self.was, self.height) = (None, Tween::at(self.page_height()));
         Ok(())
     }
 
     fn refresh(&mut self) {
         let model = recognize(self.name, 0, None).unwrap();
-        self.view = view::build(&view::Input {
+        let view = view::build(&view::Input {
             lang: self.gfx.lang(),
             looks: Looks { form: model.form, case: model.case },
             waiting: Waiting::Away,
@@ -454,6 +488,36 @@ impl<W: Write> Film<W> {
             clock: self.clock,
             tell: |minutes| format!("{:02}:{:02}", minutes / 60 % 24, minutes % 60),
         });
+        if view != self.view && !(self.lapse && view.level == self.view.level) {
+            let done = self.change.value(self.now);
+            self.was = Some(self.was.take().map_or_else(|| self.view.clone(), |was| was.toward(&self.view, done)));
+            self.change = Tween::way(CHANGE_MS, self.now);
+        }
+        self.view = view;
+    }
+
+    fn morph(&self) -> Morph<'_> {
+        Morph { from: self.was.as_ref(), to: &self.view, done: self.change.value(self.now) }
+    }
+
+    /// The same as `App::follow_pointer`.
+    fn follow(&mut self, hover: Option<Action>) {
+        let now = self.now;
+        if let Some(action) = hover.filter(|h| !self.glow.iter().any(|g| g.0 == *h)) {
+            self.glow.push((action, Tween::at(0.0), Tween::at(0.0)));
+        }
+        for (action, light, press) in &mut self.glow {
+            let here = hover == Some(*action);
+            light.go(here as u8 as f32, if here { HOVER_MS } else { LEAVE_MS }, now);
+            press.go((here && self.pressed) as u8 as f32, PRESS_MS, now);
+        }
+        self.glow.retain(|(_, light, _)| light.to > 0.0 || light.value(now) > 0.0);
+        let band = ui::band(Pointer { hover, ..Default::default() });
+        if band != self.told.1 {
+            let hurry = self.told.2.value(now) < 1.0;
+            let way = if hurry { Tween::at(1.0) } else { Tween::way(TOLD_MS, now) };
+            self.told = (self.told.1, band, way);
+        }
     }
 
     fn page_height(&self) -> f32 {
@@ -526,50 +590,63 @@ impl<W: Write> Film<W> {
         let mut c = Canvas::new(&self.gfx, w, h - y, s)?;
         c.paint(taskbar, |c| c.fill(Rect::new(0.0, 0.0, WIDTH, 1.0), 0.0, theme.text.fade(0.08)));
         overlay(&mut frame, &Picture::from(&c), 0, y);
-        let length = ui::widget_length(&self.gfx, &self.view, bar, Fit::Full);
+        let length = ui::widget_length(&self.gfx, self.morph(), bar, Fit::Full);
         self.button = Rect::new((WIDTH - length) / 2.0, FLOOR + GAP, length, BAR);
         let hover = self.button.contains(self.cursor.0, self.cursor.1);
-        self.over.go(hover as u8 as f32, HOVER_MS, now);
-        let press = Press { hover: self.over.value(now).max(self.open.to), down: hover && self.pressed };
+        self.over.go(hover as u8 as f32, if hover { HOVER_MS } else { LEAVE_MS }, now);
+        let down = hover && self.pressed;
+        self.down.go(down as u8 as f32, if down { PRESS_MS } else { LEAVE_MS }, now);
+        let press = Press { hover: self.over.value(now).max(self.open.to), down: self.down.value(now) };
         let mut c = Canvas::new(&self.gfx, (length * s).ceil() as i32, px(BAR), s)?;
-        c.paint(NOTHING, |c| ui::widget(c, &self.view, &theme, bar, Fit::Full, press));
+        c.paint(NOTHING, |c| ui::widget(c, self.morph(), &theme, bar, Fit::Full, press));
         let widget = Picture::from(&c);
         overlay(&mut frame, &widget, (w - widget.width as i32) / 2, y);
         Ok(frame)
     }
 
     /// The window the way `App::paint_flyout` draws it, with the corners and the outline that Windows adds.
-    fn window(&self, theme: &Theme, sheet: Color, height: f32, top: f32) -> Result<(Picture, Vec<Hit>)> {
+    fn window(&mut self, theme: &Theme, sheet: Color, height: f32, top: f32) -> Result<(Picture, Vec<Hit>)> {
         let (s, now) = (self.scale, self.now);
         let whole = Rect::new(0.0, 0.0, ui::WIDTH, height);
         let mouse = (self.cursor.0 - MARGIN, self.cursor.1 - top);
         let on = Toggles { signal: 1.0, autostart: 1.0, update: Some(1.0), hide: 0.0 };
         let notes = Notes { list: (self.list.to > 0.5, self.list.value(now)), ..Default::default() };
-        let draw = |c: &mut Canvas, page, hover| {
-            let pointer = Pointer { hover, pressed: self.pressed, focus: None };
-            let sheet = Sheet { theme, pointer, height };
-            match (page, &self.view.usage) {
-                (Page::Usage, Some(usage)) => ui::usage_page(c, sheet, usage, self.bars.value(now)),
-                (Page::Main | Page::Usage, _) => ui::main_page(c, sheet, &self.view, self.name),
-                (Page::Settings, _) => ui::settings_page(c, sheet, &self.settings, on, notes),
-                (Page::Widget, _) => ui::widget_page(c, sheet, &self.settings, on, None),
-                (Page::Languages, _) => ui::language_page(c, sheet, &self.settings),
+        let draw = |film: &Self, c: &mut Canvas, page, hover| {
+            let pointer = Pointer { hover, pressed: film.pressed, focus: None };
+            let glow = |(action, hover, press): &(Action, Tween, Tween)| Glow {
+                action: *action,
+                hover: hover.value(now),
+                press: press.value(now),
+            };
+            let motion = Motion {
+                glow: &film.glow.iter().map(glow).collect::<Vec<_>>(),
+                slide: film.slide.map(|(from, to, way)| Slide { from, to, done: way.value(now) }),
+                told: Some((film.told.0, film.told.2.value(now))),
+            };
+            let sheet = Sheet { theme, pointer, height, motion };
+            match (page, &film.view.usage) {
+                (Page::Usage, Some(usage)) => ui::usage_page(c, sheet, usage, film.bars.value(now)),
+                (Page::Main | Page::Usage, _) => ui::main_page(c, sheet, film.morph(), film.name),
+                (Page::Settings, _) => ui::settings_page(c, sheet, &film.settings, on, notes),
+                (Page::Widget, _) => ui::widget_page(c, sheet, &film.settings, on, None),
+                (Page::Languages, _) => ui::language_page(c, sheet, &film.settings),
             }
         };
         let mut c = Canvas::new(&self.gfx, (ui::WIDTH * s).round() as i32, (height * s).round() as i32, s)?;
         // The first pass only tells what is under the mouse.
         let mut hits = Vec::new();
-        c.paint(sheet, |c| hits = draw(c, self.page, None));
+        c.paint(sheet, |c| hits = draw(self, c, self.page, None));
         let hover = hits.iter().rev().find(|h| h.rect.contains(mouse.0, mouse.1)).map(|h| h.action);
+        self.follow(hover);
         let turn = self.turn.value(now);
         let side = if self.page.depth() > self.before.depth() { 28.0 } else { -28.0 };
         c.paint(sheet, |c| {
             if turn < 1.0 {
                 (c.opacity, c.shift) = (1.0 - turn, -side * turn);
-                draw(c, self.before, None);
+                draw(self, c, self.before, None);
             }
             (c.opacity, c.shift) = (turn, side * (1.0 - turn));
-            draw(c, self.page, hover);
+            draw(self, c, self.page, hover);
             (c.opacity, c.shift) = (1.0, 0.0);
             c.stroke(whole, 8.0, 1.0, theme.text.fade(0.14));
         });

@@ -30,11 +30,107 @@ fn level_fill(t: &Theme, level: Level, calm: Color) -> Color {
     }
 }
 
-/// The whole picture of the headphones: a pair or over-ear ones.
-fn headset(c: &mut Canvas, v: &View, t: &Theme, color: Color, at: (f32, f32), k: f32) {
-    let fills =
-        v.buds.map(|(level, active)| Fill { level, color: if active { color } else { t.faint }, empty: t.faint });
-    icons::whole(c, v.form, at, k, fills);
+/// One state on its way to another. Without `from` it simply is.
+#[derive(Clone, Copy)]
+pub struct Morph<'a> {
+    pub from: Option<&'a View>,
+    pub to: &'a View,
+    /// From 0 to 1.
+    pub done: f32,
+}
+
+impl<'a> From<&'a View> for Morph<'a> {
+    fn from(to: &'a View) -> Self {
+        Self { from: None, to, done: 1.0 }
+    }
+}
+
+impl<'a> Morph<'a> {
+    fn both(&self) -> [&'a View; 2] {
+        [self.from.unwrap_or(self.to), self.to]
+    }
+
+    fn mix(&self, [a, b]: [f32; 2]) -> f32 {
+        a + (b - a) * self.done
+    }
+}
+
+/// How much of the old and of the new is seen while one goes and then the other comes. They meet for a moment,
+/// otherwise there would be an empty frame between them.
+fn in_turn(done: f32) -> [f32; 2] {
+    [(1.0 - done / 0.6).max(0.0), ((done - 0.3) / 0.7).max(0.0)]
+}
+
+/// The same at once. In the middle both are whole: what they share doesn't blink.
+fn together(done: f32) -> [f32; 2] {
+    [(2.0 - 2.0 * done).min(1.0), (2.0 * done).min(1.0)]
+}
+
+/// Only the digits differ, and they are all equally wide.
+fn counts(a: &str, b: &str) -> bool {
+    let same = |(a, b): (char, char)| a == b || a.is_ascii_digit() && b.is_ascii_digit();
+    a.chars().count() == b.chars().count() && a.chars().zip(b.chars()).all(same)
+}
+
+/// A text that changes. What is the same before and after stands still. Returns how wide it is now.
+fn words(
+    c: &mut Canvas,
+    [old, new]: [&str; 2],
+    done: f32,
+    fonts: [Font; 2],
+    (x, y): (f32, f32),
+    align: Align,
+    colors: [Color; 2],
+) -> f32 {
+    if old == new || done >= 1.0 {
+        return c.text(new, fonts[1], x, y, align, colors[0].mix(colors[1], done));
+    }
+    let shares = if counts(old, new) { together(done) } else { in_turn(done) };
+    let widths: [f32; 2] =
+        std::array::from_fn(|i| c.text([old, new][i], fonts[i], x, y, align, colors[i].fade(shares[i])));
+    widths[0] + (widths[1] - widths[0]) * done
+}
+
+/// Draws the old and the new one after the other.
+fn exchange(c: &mut Canvas, done: f32, mut draw: impl FnMut(&mut Canvas, usize)) {
+    let opacity = c.opacity;
+    for (i, share) in in_turn(done).into_iter().enumerate().filter(|(_, share)| *share > 0.0) {
+        c.opacity = opacity * share;
+        draw(c, i);
+    }
+    c.opacity = opacity;
+}
+
+/// The whole picture of the headphones: a pair or over-ear ones. `place` tells where and how large it is.
+fn headset(
+    c: &mut Canvas,
+    m: Morph,
+    t: &Theme,
+    colors: [Color; 2],
+    place: impl Fn(&Canvas, Form) -> ((f32, f32), f32),
+) {
+    let both = m.both();
+    let fills: [[Fill; 2]; 2] = std::array::from_fn(|i| {
+        both[i].buds.map(|(level, active)| Fill {
+            level,
+            color: if active { colors[i] } else { t.faint },
+            empty: t.faint,
+        })
+    });
+    if both[0].form == both[1].form {
+        let fill = |i: usize| Fill {
+            level: m.mix([fills[0][i].level, fills[1][i].level]),
+            color: fills[0][i].color.mix(fills[1][i].color, m.done),
+            empty: t.faint,
+        };
+        let (at, k) = place(c, m.to.form);
+        icons::whole(c, m.to.form, at, k, [fill(0), fill(1)]);
+    } else {
+        exchange(c, m.done, |c, i| {
+            let (at, k) = place(c, both[i].form);
+            icons::whole(c, both[i].form, at, k, fills[i]);
+        });
+    }
 }
 
 // ---------------------------------------------------------------- the widget on the taskbar
@@ -89,7 +185,12 @@ fn lines(gfx: &Gfx, v: &View, bar: Bar, fit: Fit) -> (Option<String>, Option<Str
 }
 
 /// Length of the widget along the taskbar.
-pub fn widget_length(gfx: &Gfx, v: &View, bar: Bar, fit: Fit) -> f32 {
+pub fn widget_length<'a>(gfx: &Gfx, m: impl Into<Morph<'a>>, bar: Bar, fit: Fit) -> f32 {
+    let m = m.into();
+    m.mix(m.both().map(|v| length(gfx, v, bar, fit)))
+}
+
+fn length(gfx: &Gfx, v: &View, bar: Bar, fit: Fit) -> f32 {
     let (percent, second) = lines(gfx, v, bar, fit);
     if bar.vertical {
         let text = percent.map_or(0.0, |_| 4.0 + 17.0) + second.map_or(0.0, |_| 14.0);
@@ -108,16 +209,16 @@ pub fn widget_length(gfx: &Gfx, v: &View, bar: Bar, fit: Fit) -> f32 {
     icon + GAP + text.ceil()
 }
 
-/// What the button looks like under the mouse now.
+/// What the button looks like under the mouse now. Both from 0 to 1.
 #[derive(Clone, Copy, Default)]
 pub struct Press {
     pub hover: f32,
-    pub down: bool,
+    pub down: f32,
 }
 
-pub fn widget(c: &mut Canvas, v: &View, t: &Theme, bar: Bar, fit: Fit, press: Press) {
-    let (percent, second) = lines(c.gfx(), v, bar, fit);
-    let length = widget_length(c.gfx(), v, bar, fit);
+pub fn widget<'a>(c: &mut Canvas, m: impl Into<Morph<'a>>, t: &Theme, bar: Bar, fit: Fit, press: Press) {
+    let m = m.into();
+    let length = widget_length(c.gfx(), m, bar, fit);
     let (w, h) = if bar.vertical { (bar.thickness, length) } else { (length, bar.thickness) };
 
     // An almost transparent base: fully transparent pixels let clicks through.
@@ -127,41 +228,73 @@ pub fn widget(c: &mut Canvas, v: &View, t: &Theme, bar: Bar, fit: Fit, press: Pr
         true => Rect::new(inset, 0.0, w - 2.0 * inset, h),
         false => Rect::new(0.0, inset, w, h - 2.0 * inset),
     };
-    c.fill(button, 4.0, if press.down { t.pressed } else { t.hover }.fade(press.hover));
+    c.fill(button, 4.0, t.hover.mix(t.pressed, press.down).fade(press.hover));
     c.stroke(button, 4.0, 1.0, t.line.fade(press.hover * 0.8));
 
     // Those that are away have a color only while they charge in the case.
-    let fill = if v.level == Level::Away { t.good_fill } else { level_fill(t, v.level, t.text) };
-    let calm = matches!(v.level, Level::Good | Level::Charging | Level::Resting);
-    let quiet = if calm { t.muted } else { level_color(t, v.level, t.text) };
+    let fills = m.both().map(|v| if v.level == Level::Away { t.good_fill } else { level_fill(t, v.level, t.text) });
+    headset(c, m, t, fills, |c, form| {
+        let (icon, k) = (icon_size(form), icon_scale(form));
+        let at = match bar.vertical {
+            true => (c.snap(w / 2.0 - icon.0 / 2.0), c.snap(PAD + (icons::HEIGHT - icon.1) / 2.0)),
+            false => (PAD, c.snap((h - icon.1) / 2.0)),
+        };
+        (at, k)
+    });
 
-    let (icon, k) = (icon_size(v.form), icon_scale(v.form));
-    if bar.vertical {
-        let mid = w / 2.0;
-        headset(c, v, t, fill, (c.snap(mid - icon.0 / 2.0), c.snap(PAD + (icons::HEIGHT - icon.1) / 2.0)), k);
-        let mut y = PAD + icons::HEIGHT + 4.0 + 8.5;
-        if let Some(percent) = percent {
-            c.text(&percent, PERCENT, mid, y, Align::Center, t.text);
+    let both = m.both().map(|v| lines(c.gfx(), v, bar, fit));
+    let shape = |i: usize| (both[i].0.is_some(), both[i].1.is_some());
+    let icon = m.mix(m.both().map(|v| icon_size(v.form).0));
+    let place = Place { bar, start: PAD + icon + GAP };
+    if shape(0) == shape(1) {
+        labels(c, t, m, &both, place);
+    } else {
+        // One line can't turn into two, so they change places.
+        exchange(c, m.done, |c, i| labels(c, t, m.both()[i].into(), &[both[i].clone(), both[i].clone()], place));
+    }
+}
+
+/// Where the lines of the widget stand.
+#[derive(Clone, Copy)]
+struct Place {
+    bar: Bar,
+    /// Behind the icon on a horizontal taskbar.
+    start: f32,
+}
+
+/// The lines before and after, there are equally many of them.
+fn labels(c: &mut Canvas, t: &Theme, m: Morph, both: &[(Option<String>, Option<String>); 2], place: Place) {
+    let line = |second: bool| -> Option<[&str; 2]> {
+        let of = |i: usize| if second { both[i].1.as_deref() } else { both[i].0.as_deref() };
+        Some([of(0)?, of(1)?])
+    };
+    let quiet = m.both().map(|v| {
+        let calm = matches!(v.level, Level::Good | Level::Charging | Level::Resting);
+        if calm { t.muted } else { level_color(t, v.level, t.text) }
+    });
+    let (percents, seconds) = ([PERCENT; 2], [SECOND; 2]);
+    let (first, second, texts) = (line(false), line(true), [t.text; 2]);
+    if place.bar.vertical {
+        let (mid, mut y) = (place.bar.thickness / 2.0, PAD + icons::HEIGHT + 4.0 + 8.5);
+        if let Some(first) = first {
+            words(c, first, m.done, percents, (mid, y), Align::Center, texts);
             y += 15.0;
         }
         if let Some(second) = second {
-            c.text(&second, SECOND, mid, y, Align::Center, quiet);
+            words(c, second, m.done, seconds, (mid, y), Align::Center, quiet);
         }
         return;
     }
-
-    headset(c, v, t, fill, (PAD, c.snap((h - icon.1) / 2.0)), k);
-    let x = PAD + icon.0 + GAP;
-    let mid = h / 2.0;
-    match (percent, second) {
-        (Some(percent), Some(second)) if h >= TWO_LINES => {
-            c.text(&percent, PERCENT, x, mid - 7.5, Align::Left, t.text);
-            c.text(&second, SECOND, x, mid + 8.5, Align::Left, quiet);
+    let (x, mid) = (place.start, place.bar.thickness / 2.0);
+    match (first, second) {
+        (Some(first), Some(second)) if place.bar.thickness >= TWO_LINES => {
+            words(c, first, m.done, percents, (x, mid - 7.5), Align::Left, texts);
+            words(c, second, m.done, seconds, (x, mid + 8.5), Align::Left, quiet);
         }
-        (Some(percent), second) => {
-            let first = c.text(&percent, PERCENT, x, mid, Align::Left, t.text);
+        (Some(first), second) => {
+            let wide = words(c, first, m.done, percents, (x, mid), Align::Left, texts);
             if let Some(second) = second {
-                c.text(&second, SECOND, x + first + 6.0, mid + 0.5, Align::Left, quiet);
+                words(c, second, m.done, seconds, (x + wide + 6.0, mid + 0.5), Align::Left, quiet);
             }
         }
         _ => {}
@@ -279,6 +412,51 @@ pub struct Pointer {
     pub focus: Option<Action>,
 }
 
+/// The band of the chart that is told about.
+pub fn band(pointer: Pointer) -> Option<usize> {
+    [pointer.hover, pointer.focus].into_iter().flatten().find_map(|a| match a {
+        Action::Band(band) => Some(band),
+        _ => None,
+    })
+}
+
+/// What is chosen now among the options where this one stands.
+pub fn chosen(s: &Settings, option: Action) -> Option<Action> {
+    Some(match option {
+        Action::InTime(_) => Action::InTime(s.in_time),
+        Action::Percents(_) => Action::Percents(s.percents),
+        Action::SecondLine(_) => Action::SecondLine(s.second()),
+        Action::Corner(_) => Action::Corner(s.corner),
+        Action::Language(_) => Action::Language(s.language),
+        _ => return None,
+    })
+}
+
+/// How much an area is lit by the mouse, on its way in and out. Both from 0 to 1.
+#[derive(Clone, Copy, Debug)]
+pub struct Glow {
+    pub action: Action,
+    pub hover: f32,
+    pub press: f32,
+}
+
+/// The mark of the chosen option goes from one to another. `done` from 0 to 1.
+#[derive(Clone, Copy, Debug)]
+pub struct Slide {
+    pub from: Action,
+    pub to: Action,
+    pub done: f32,
+}
+
+/// What moves on a page. Without all this it stands still.
+#[derive(Clone, Copy, Default)]
+pub struct Motion<'a> {
+    pub glow: &'a [Glow],
+    pub slide: Option<Slide>,
+    /// The band that the chart told about before, and how far it has gone from it.
+    pub told: Option<(Option<usize>, f32)>,
+}
+
 /// The window under a page.
 #[derive(Clone, Copy)]
 pub struct Sheet<'a> {
@@ -286,6 +464,7 @@ pub struct Sheet<'a> {
     pub pointer: Pointer,
     /// While the window goes from one page to another, it is not as tall as the page wants.
     pub height: f32,
+    pub motion: Motion<'a>,
 }
 
 /// A frame of the window: draws and collects the areas for clicks along the way.
@@ -294,20 +473,35 @@ struct Page<'a> {
     t: &'a Theme,
     pointer: Pointer,
     height: f32,
+    motion: Motion<'a>,
     hits: Vec<Hit>,
 }
 
 impl<'a> Page<'a> {
     fn new(c: &'a mut Canvas, sheet: Sheet<'a>) -> Self {
-        Self { c, t: sheet.theme, pointer: sheet.pointer, height: sheet.height, hits: Vec::new() }
+        let Sheet { theme: t, pointer, height, motion } = sheet;
+        Self { c, t, pointer, height, motion, hits: Vec::new() }
     }
 
+    /// How much an area is under the mouse and how much it is pressed.
+    fn lit(&self, action: Action) -> (f32, f32) {
+        match self.motion.glow.iter().find(|g| g.action == action) {
+            Some(glow) => (glow.hover, glow.press),
+            None => {
+                let here = self.pointer.hover == Some(action);
+                (here as u8 as f32, (here && self.pointer.pressed) as u8 as f32)
+            }
+        }
+    }
+
+    /// Pressed, a button gives way a little.
     fn button(&mut self, rect: Rect, action: Action) {
         self.hits.push(Hit { rect, action });
-        if self.pointer.hover == Some(action) {
-            let color = if self.pointer.pressed { self.t.pressed } else { self.t.hover };
-            self.c.fill(rect, 4.0, color);
-            self.c.stroke(rect, 4.0, 1.0, self.t.line.fade(0.6));
+        let (hover, press) = self.lit(action);
+        if hover > 0.0 {
+            let rect = rect.inflate(-press);
+            self.c.fill(rect, 4.0, self.t.hover.mix(self.t.pressed, press).fade(hover));
+            self.c.stroke(rect, 4.0, 1.0, self.t.line.fade(0.6 * hover));
         }
         if self.pointer.focus == Some(action) {
             self.c.stroke(rect.inflate(1.0), 5.0, 2.0, self.t.text);
@@ -334,9 +528,12 @@ impl<'a> Page<'a> {
         self.hits.push(Hit { rect: Rect::new(MARGIN, y - 17.0, RIGHT - MARGIN, 34.0), action });
         self.c.fill(track, 10.0, t.accent.fade(on));
         self.c.stroke(track, 10.0, 1.0, t.muted.fade(1.0 - on));
-        let r = if self.pointer.hover == Some(action) { 7.0 } else { 6.0 };
+        let (hover, press) = self.lit(action);
+        let r = 6.0 + hover;
         let x = track.x + 10.0 + 20.0 * on;
-        self.c.fill(Rect::new(x - r, y - r, 2.0 * r, 2.0 * r), r, t.muted.mix(t.on_accent, on));
+        // Pressed, the knob reaches for the other side.
+        let (left, right) = (x - r - 3.0 * press * on, x + r + 3.0 * press * (1.0 - on));
+        self.c.fill(Rect::new(left, y - r, right - left, 2.0 * r), r, t.muted.mix(t.on_accent, on));
         if self.pointer.focus == Some(action) {
             self.c.stroke(track.inflate(3.0), 13.0, 2.0, t.text);
         }
@@ -354,11 +551,8 @@ impl<'a> Page<'a> {
         let dot = |r: f32| Rect::new(x - r, y - r, 2.0 * r, 2.0 * r);
         self.c.fill(dot(THUMB), THUMB, t.popup());
         self.c.stroke(dot(THUMB), THUMB, 1.0, t.line);
-        let r = match self.pointer.hover == Some(Action::Volume) {
-            true if self.pointer.pressed => 4.5,
-            true => 6.5,
-            false => 5.5,
-        };
+        let (hover, press) = self.lit(Action::Volume);
+        let r = 5.5 + hover - 2.0 * press;
         self.c.fill(dot(r), r, t.accent);
         let rect = Rect::new(SLIDER, y - 16.0, RIGHT - SLIDER, 32.0);
         if active {
@@ -373,13 +567,27 @@ impl<'a> Page<'a> {
         let t = *self.t;
         let widths: Vec<f32> = options.iter().map(|o| self.c.measure(o.0, BODY).ceil() + 22.0).collect();
         let total: f32 = widths.iter().sum();
-        let mut x = RIGHT - total - 2.0;
-        self.c.fill(Rect::new(x - 2.0, y - 16.0, total + 4.0, 32.0), 6.0, t.faint.fade(0.35));
-        for (&(name, action, selected), w) in options.iter().zip(widths) {
-            let rect = Rect::new(x, y - 14.0, w, 28.0);
+        let start = RIGHT - total - 2.0;
+        self.c.fill(Rect::new(start - 2.0, y - 16.0, total + 4.0, 32.0), 6.0, t.faint.fade(0.35));
+        let mut x = start;
+        let places = widths.into_iter().map(|w| {
+            x += w;
+            Rect::new(x - w, y - 14.0, w, 28.0)
+        });
+        let places: Vec<_> = options.iter().map(|o| o.1).zip(places).collect();
+        let chosen = options.iter().find(|o| o.2).map(|o| o.1);
+        if let Some(rect) = chosen.and_then(|chosen| self.mark(chosen, &places)) {
+            self.c.fill(rect, 4.0, if t.dark { t.text.fade(0.16) } else { t.on_accent.fade(0.95) });
+            self.c.stroke(rect, 4.0, 1.0, t.line);
+        }
+        for (&(name, action, selected), (_, rect)) in options.iter().zip(places) {
+            let mut ink = if selected { t.text } else { t.muted };
+            match self.motion.slide {
+                Some(s) if s.to == action && selected => ink = t.muted.mix(t.text, s.done),
+                Some(s) if s.from == action && chosen == Some(s.to) => ink = t.text.mix(t.muted, s.done),
+                _ => {}
+            }
             if selected {
-                self.c.fill(rect, 4.0, if t.dark { t.text.fade(0.16) } else { t.on_accent.fade(0.95) });
-                self.c.stroke(rect, 4.0, 1.0, t.line);
                 self.hits.push(Hit { rect, action });
                 if self.pointer.focus == Some(action) {
                     self.c.stroke(rect.inflate(1.0), 5.0, 2.0, t.text);
@@ -387,9 +595,18 @@ impl<'a> Page<'a> {
             } else {
                 self.button(rect, action);
             }
-            self.c.text(name, BODY, x + w / 2.0, y, Align::Center, if selected { t.text } else { t.muted });
-            x += w;
+            self.c.text(name, BODY, rect.x + rect.w / 2.0, y, Align::Center, ink);
         }
+    }
+
+    /// Where the mark of the chosen option is now, maybe still on its way from the one before.
+    fn mark(&self, chosen: Action, places: &[(Action, Rect)]) -> Option<Rect> {
+        let place = |action| places.iter().find(|p| p.0 == action).map(|p| p.1);
+        let to = place(chosen)?;
+        let slide = self.motion.slide.filter(|s| s.to == chosen);
+        let Some((from, done)) = slide.and_then(|s| Some((place(s.from)?, s.done))) else { return Some(to) };
+        let mix = |a: f32, b: f32| a + (b - a) * done;
+        Some(Rect::new(mix(from.x, to.x), mix(from.y, to.y), mix(from.w, to.w), mix(from.h, to.h)))
     }
 
     /// Returns where the title ends.
@@ -486,60 +703,96 @@ fn fitted(gfx: &Gfx, text: &str, font: Font) -> Font {
     if width > room { font.scaled(room / width) } else { font }
 }
 
-pub fn main_page(c: &mut Canvas, sheet: Sheet, v: &View, name: &str) -> Vec<Hit> {
-    let t = sheet.theme;
+pub fn main_page<'a>(c: &mut Canvas, sheet: Sheet, m: impl Into<Morph<'a>>, name: &str) -> Vec<Hit> {
+    let (m, t) = (m.into(), sheet.theme);
+    let both = m.both();
     let mut p = Page::new(c, sheet);
     p.footer();
-    p.c.text(&v.footer, CAPTION, MARGIN, p.footer_mid(), Align::Left, t.muted);
-    if v.usage.is_some() {
-        p.icon_button(glyph::CHART, (RIGHT - 49.0, p.footer_mid()), Action::OpenUsage);
+    let y = p.footer_mid();
+    let footers = both.map(|v| v.footer.as_str());
+    words(p.c, footers, m.done, [CAPTION; 2], (MARGIN, y), Align::Left, [t.muted; 2]);
+    if m.to.usage.is_some() {
+        p.icon_button(glyph::CHART, (RIGHT - 49.0, y), Action::OpenUsage);
     }
-    p.icon_button(glyph::SETTINGS, (RIGHT - 9.0, p.footer_mid()), Action::OpenSettings);
-
-    let Some(pieces) = v.gauge else {
-        headset(p.c, v, t, t.good_fill, (MID - icons::whole_width(v.form) * 1.25, 66.0), 2.5);
-        p.c.text(&v.title, Font::display(20.0), MID, 148.0, Align::Center, t.text);
-        p.c.text(&v.detail, BODY, MID, 176.0, Align::Center, t.muted);
-        return p.hits;
-    };
-
-    p.c.text(name, CAPTION, MARGIN, 25.0, Align::Left, t.muted);
-    let gfx = p.c.gfx();
-    let (title, detail) = (fitted(gfx, &v.title, TITLE), fitted(gfx, &v.detail, BODY));
-    p.c.text(&v.title, title, MARGIN, 53.0, Align::Left, t.text);
-    p.c.text(&v.detail, detail, MARGIN, 83.0, Align::Left, t.muted);
-    // Not the accent color: for some it is orange or red and would look like a warning.
-    let color = level_fill(t, v.level, t.good_fill);
-    gauge(p.c, t, Rect::new(MARGIN, 107.0, RIGHT - MARGIN, 8.0), pieces, color);
-
-    let column = (RIGHT - MARGIN) / v.parts.len().max(1) as f32;
-    for (i, part) in v.parts.iter().enumerate() {
-        // An earbud that is out is gray, as on the taskbar. Unless both are out with a low charge: then the color calls to charge.
-        let color =
-            if part.idle && (v.worn || v.level == Level::Resting) { t.faint } else { level_fill(t, v.level, t.text) };
-        item(p.c, t, v.form, part, color, MARGIN + column * (i as f32 + 0.5));
+    p.icon_button(glyph::SETTINGS, (RIGHT - 9.0, y), Action::OpenSettings);
+    if both[0].gauge.is_some() == both[1].gauge.is_some() {
+        charge(p.c, t, m, name);
+    } else {
+        // Two different pages, in fact.
+        exchange(p.c, m.done, |c, i| charge(c, t, both[i].into(), name));
     }
     p.hits
 }
 
-fn item(c: &mut Canvas, t: &Theme, form: Form, part: &Part, headset_color: Color, x: f32) {
-    let color = match part.kind {
+/// The charge and what it is enough for.
+fn charge(c: &mut Canvas, t: &Theme, m: Morph, name: &str) {
+    let both = m.both();
+    let (titles, details) = (both.map(|v| v.title.as_str()), both.map(|v| v.detail.as_str()));
+    let [Some(old), Some(new)] = both.map(|v| v.gauge) else {
+        headset(c, m, t, [t.good_fill; 2], |_, form| ((MID - icons::whole_width(form) * 1.25, 66.0), 2.5));
+        words(c, titles, m.done, [Font::display(20.0); 2], (MID, 148.0), Align::Center, [t.text; 2]);
+        words(c, details, m.done, [BODY; 2], (MID, 176.0), Align::Center, [t.muted; 2]);
+        return;
+    };
+
+    c.text(name, CAPTION, MARGIN, 25.0, Align::Left, t.muted);
+    let fonts = titles.map(|s| fitted(c.gfx(), s, TITLE));
+    words(c, titles, m.done, fonts, (MARGIN, 53.0), Align::Left, [t.text; 2]);
+    let fonts = details.map(|s| fitted(c.gfx(), s, BODY));
+    words(c, details, m.done, fonts, (MARGIN, 83.0), Align::Left, [t.muted; 2]);
+    // Not the accent color: for some it is orange or red and would look like a warning.
+    let colors = both.map(|v| level_fill(t, v.level, t.good_fill));
+    let bar = Rect::new(MARGIN, 107.0, RIGHT - MARGIN, 8.0);
+    if old.cells == new.cells {
+        let left = m.mix([old.left, new.left]);
+        gauge(c, t, bar, Gauge { left, ..new }, colors[0].mix(colors[1], m.done));
+    } else {
+        exchange(c, m.done, |c, i| gauge(c, t, bar, [old, new][i], colors[i]));
+    }
+
+    let kinds = |v: &View| v.parts.iter().map(|p| p.kind).collect::<Vec<_>>();
+    if kinds(both[0]) == kinds(both[1]) && both[0].form == both[1].form {
+        parts(c, t, m);
+    } else {
+        exchange(c, m.done, |c, i| parts(c, t, both[i].into()));
+    }
+}
+
+/// The earbuds and the case side by side, the same ones before and after.
+fn parts(c: &mut Canvas, t: &Theme, m: Morph) {
+    let both = m.both();
+    let column = (RIGHT - MARGIN) / m.to.parts.len().max(1) as f32;
+    let color = |v: &View, part: &Part| match part.kind {
         _ if part.charging => t.good_fill,
         // The case is here for reference, the headphones are what matters.
         Kind::Case(_) => t.muted,
-        _ => headset_color,
+        // An earbud that is out is gray, as on the taskbar. Unless both are out with a low charge: then the color calls to charge.
+        _ if part.idle && (v.worn || v.level == Level::Resting) => t.faint,
+        _ => level_fill(t, v.level, t.text),
     };
-    let fill = Fill { level: part.percent.map_or(0.0, |p| p as f32 / 100.0), color, empty: t.faint };
+    for (i, pair) in both[0].parts.iter().zip(&both[1].parts).enumerate() {
+        let pair = [pair.0, pair.1];
+        let color = color(both[0], pair[0]).mix(color(both[1], pair[1]), m.done);
+        let level = m.mix(pair.map(|p| p.percent.map_or(0.0, |p| p as f32 / 100.0)));
+        let fill = Fill { level, color, empty: t.faint };
+        item(c, t, m, pair, fill, MARGIN + column * (i as f32 + 0.5));
+    }
+}
+
+fn item(c: &mut Canvas, t: &Theme, m: Morph, pair: [&Part; 2], fill: Fill, x: f32) {
     const TOP: f32 = 135.0;
     const K: f32 = 2.4;
-    match part.kind {
+    let form = m.to.form;
+    match pair[1].kind {
         Kind::Case(shape) => icons::case(c, shape, x, TOP, K, fill),
         Kind::Whole => icons::whole(c, form, (x - icons::whole_width(form) * K / 2.0, TOP), K, [fill; 2]),
         side => icons::bud(c, form, side == Kind::Right, (x - icons::width(form) * K / 2.0, TOP), K, fill),
     }
-    let percent = part.percent.map_or("–".into(), |p| c.lang().percent(p));
-    c.text(&percent, Font::text(15.0).bold(), x, TOP + 63.0, Align::Center, t.text);
-    c.text(part.caption, CAPTION, x, TOP + 83.0, Align::Center, t.muted);
+    let [old, new] = pair.map(|part| part.percent.map_or("–".into(), |p| c.lang().percent(p)));
+    let font = Font::text(15.0).bold();
+    words(c, [&old, &new], m.done, [font; 2], (x, TOP + 63.0), Align::Center, [t.text; 2]);
+    let captions = pair.map(|part| part.caption);
+    words(c, captions, m.done, [CAPTION; 2], (x, TOP + 83.0), Align::Center, [t.muted; 2]);
 }
 
 /// The bar cut into games or hours: it is enough for as many as there are filled whole pieces.
@@ -572,15 +825,16 @@ pub fn usage_page(c: &mut Canvas, sheet: Sheet, usage: &Usage, grow: f32) -> Vec
     let (lang, t, pointer) = (c.lang(), sheet.theme, sheet.pointer);
     let mut p = Page::new(c, sheet);
     p.header(lang.usage_title);
-    let chosen = [pointer.hover, pointer.focus].into_iter().flatten().find_map(|a| match a {
-        Action::Band(band) => Some(band),
-        _ => None,
-    });
+    let chosen = band(pointer);
+    let (told, done) = sheet.motion.told.unwrap_or((chosen, 1.0));
     p.footer();
-    p.c.text(&usage.note(chosen, lang), CAPTION, MARGIN, p.footer_mid(), Align::Left, t.muted);
+    let y = p.footer_mid();
+    let [old, new] = [told, chosen].map(|band| usage.note(band, lang));
+    words(p.c, [&old, &new], done, [CAPTION; 2], (MARGIN, y), Align::Left, [t.muted; 2]);
 
     // The legend and the details in one: the numbers change in place, no tooltips needed.
-    p.c.text(&Usage::range(chosen, lang), CAPTION, MARGIN, 61.0, Align::Left, t.muted);
+    let [old, new] = [told, chosen].map(|band| Usage::range(band, lang));
+    words(p.c, [&old, &new], done, [CAPTION; 2], (MARGIN, 61.0), Align::Left, [t.muted; 2]);
     let inks = [t.text, t.text.fade(0.5)];
     let several = usage.batteries.len() > 1;
     for (i, (battery, ink)) in usage.batteries.iter().zip(inks).enumerate() {
@@ -590,8 +844,8 @@ pub fn usage_page(c: &mut Canvas, sheet: Sheet, usage: &Usage, grow: f32) -> Vec
             x += 14.0;
         }
         x += p.c.text(battery.name, CAPTION, x, 83.0, Align::Left, t.muted) + 7.0;
-        let time = lang.duration(battery.minutes(chosen));
-        p.c.text(&time, BODY.bold(), x, 82.5, Align::Left, t.text);
+        let [old, new] = [told, chosen].map(|band| lang.duration(battery.minutes(band)));
+        words(p.c, [&old, &new], done, [BODY.bold(); 2], (x, 82.5), Align::Left, [t.text; 2]);
     }
 
     const TOP: f32 = 108.0;
@@ -609,9 +863,8 @@ pub fn usage_page(c: &mut Canvas, sheet: Sheet, usage: &Usage, grow: f32) -> Vec
         let left = MARGIN + column * place as f32;
         let rect = Rect::new(left, TOP - 6.0, column, BASE - TOP + 6.0);
         p.hits.push(Hit { rect, action: Action::Band(band) });
-        if chosen == Some(band) {
-            p.c.fill(rect, 4.0, t.hover);
-        }
+        let lit = if pointer.focus == Some(Action::Band(band)) { 1.0 } else { p.lit(Action::Band(band)).0 };
+        p.c.fill(rect, 4.0, t.hover.fade(lit));
         if pointer.focus == Some(Action::Band(band)) {
             p.c.stroke(rect.inflate(1.0), 5.0, 2.0, t.text);
         }
@@ -822,17 +1075,20 @@ pub fn language_page(c: &mut Canvas, sheet: Sheet, s: &Settings) -> Vec<Hit> {
     let mut p = Page::new(c, sheet);
     p.header(lang.language);
     let width = (RIGHT - MARGIN + 20.0 - 4.0) / 2.0;
-    let options = [None].into_iter().chain(Lang::all().map(Some));
-    for (i, option) in options.enumerate() {
+    let options: Vec<_> = [None].into_iter().chain(Lang::all().map(Some)).collect();
+    let place = |i: usize| {
         let x = MARGIN - 10.0 + (i / ROWS) as f32 * (width + 4.0);
-        let rect = Rect::new(x, 57.0 + (i % ROWS) as f32 * (HEIGHT + 1.0), width, HEIGHT);
-        if s.language == option {
-            p.c.fill(rect, 4.0, t.hover);
-            p.c.fill(Rect::new(x, rect.y + 8.0, 3.0, HEIGHT - 16.0), 1.5, t.accent);
-        }
-        p.button(rect, Action::Language(option));
+        Rect::new(x, 57.0 + (i % ROWS) as f32 * (HEIGHT + 1.0), width, HEIGHT)
+    };
+    let places: Vec<_> = options.iter().enumerate().map(|(i, o)| (Action::Language(*o), place(i))).collect();
+    if let Some(rect) = p.mark(Action::Language(s.language), &places) {
+        p.c.fill(rect, 4.0, t.hover);
+        p.c.fill(Rect::new(rect.x, rect.y + 8.0, 3.0, HEIGHT - 16.0), 1.5, t.accent);
+    }
+    for (option, (action, rect)) in options.into_iter().zip(places) {
+        p.button(rect, action);
         let name = option.map_or(lang.same_as_windows, |l| l.name);
-        p.c.text(name, BODY, x + 12.0, rect.y + HEIGHT / 2.0, Align::Left, t.text);
+        p.c.text(name, BODY, rect.x + 12.0, rect.y + HEIGHT / 2.0, Align::Left, t.text);
     }
     p.hits
 }
@@ -960,5 +1216,20 @@ mod tests {
             [lang.name, lang.same_as_windows].iter().for_each(|text| check(text, BODY, column));
         }
         assert!(wide.is_empty(), "\n{}", wide.join("\n"));
+    }
+
+    #[test]
+    fn only_numbers_count() {
+        assert!(counts("82%", "81%") && counts("~49 min", "~48 min"));
+        assert!(!counts("10%", "9%") && !counts("49 min", "Full at 0:15") && !counts("5 h", "5 m"));
+    }
+
+    #[test]
+    fn a_change_begins_with_the_old_and_ends_with_the_new() {
+        for shares in [in_turn, together] {
+            assert_eq!([shares(0.0), shares(1.0)], [[1.0, 0.0], [0.0, 1.0]]);
+        }
+        assert_eq!(together(0.5), [1.0; 2]);
+        assert!(in_turn(0.45).iter().all(|share| (0.1..0.4).contains(share)));
     }
 }

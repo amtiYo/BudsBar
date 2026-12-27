@@ -11,7 +11,7 @@ use budsbar::models::{Form, recognize};
 use budsbar::settings::{Percents, Settings, parse_curve};
 use budsbar::status::{Placement, Status, Unit};
 use budsbar::theme::Theme;
-use budsbar::ui::{self, Bar, Fit, Pointer, Press, Sheet};
+use budsbar::ui::{self, Bar, Fit, Motion, Pointer, Press, Sheet};
 use budsbar::view::{self, Looks, View, Waiting};
 use shared::save;
 
@@ -65,13 +65,13 @@ fn main() -> windows::core::Result<()> {
     let home = show(MINE, pair(80, 78, worn), &time);
     let height = ui::main_height(&home);
     let mut c = window(WINDOW, height)?;
-    let sheet = Sheet { theme: &dark, pointer: Pointer::default(), height };
+    let sheet = Sheet { theme: &dark, pointer: Pointer::default(), height, motion: Motion::default() };
     c.paint(Color::hex(0x2B2B2B, 1.0), |c| drop(ui::main_page(c, sheet, &home, MINE)));
     save(&c, &dir, "home");
     let usage = home.usage.as_ref().unwrap();
     let height = ui::usage_height(usage);
     let mut c = window(CHART, height)?;
-    let sheet = Sheet { theme: &light, pointer: Pointer::default(), height };
+    let sheet = Sheet { theme: &light, pointer: Pointer::default(), height, motion: Motion::default() };
     c.paint(Color::hex(0xF7F7F7, 1.0), |c| drop(ui::usage_page(c, sheet, usage, 1.0)));
     save(&c, &dir, "usage");
 

@@ -12,7 +12,7 @@ use budsbar::refill::Refilled;
 use budsbar::settings::{Activity, Percents, SecondLine, Seen, Settings};
 use budsbar::status::{Placement, Status, Unit};
 use budsbar::theme::Theme;
-use budsbar::ui::{Bar, Fit, Pointer, Press, Sheet};
+use budsbar::ui::{Bar, Fit, Motion, Pointer, Press, Sheet};
 use budsbar::view::{Looks, Waiting};
 use budsbar::wear::{Mark, Wear};
 use budsbar::{shell, ui, view};
@@ -58,6 +58,7 @@ fn main() -> windows::core::Result<()> {
         let (panel, blur) = if dark { (0x1C1C1C, 0x2C2C2C) } else { (0xE6E6F0, 0xE0E0E0) };
         let sheet = Color::hex(blur, 1.0).mix(Color(theme.sheet.0, theme.sheet.1, theme.sheet.2, 1.0), theme.sheet.3);
         let suffix = if dark { "dark" } else { "light" };
+        let mut seen = Vec::new();
         for (name, model_name, waiting, status) in &states {
             let model = recognize(model_name, 0, None).unwrap();
             let looks = [
@@ -108,6 +109,37 @@ fn main() -> windows::core::Result<()> {
                     c.paint(sheet, |c| drop(ui::main_page(c, on(&theme, Pointer::default(), height), &v, model_name)));
                     save(&c, &dir, &format!("flyout-{name}{kind}-{suffix}"));
                 }
+                if kind.is_empty() {
+                    seen.push((*name, v));
+                }
+            }
+        }
+        // One state on its way to another.
+        let changes = [
+            ("good", "two"),
+            ("two", "low"),
+            ("good", "charging"),
+            ("charging", "away-case"),
+            ("away", "good"),
+            ("good", "over"),
+            ("last", "off-last"),
+        ];
+        for (from, to) in changes {
+            let find = |name| &seen.iter().find(|s| s.0 == name).unwrap().1;
+            for part in 0..=4 {
+                let change = ui::Morph { from: Some(find(from)), to: find(to), done: part as f32 / 4.0 };
+                let name = format!("change-{from}-{to}-{part}-{suffix}");
+                let height = ui::main_height(change.to).max(ui::main_height(find(from)));
+                let mut c = flyout(&gfx, height)?;
+                c.paint(sheet, |c| drop(ui::main_page(c, on(&theme, Pointer::default(), height), change, MINE)));
+                save(&c, &dir, &format!("flyout-{name}"));
+                let bar = Bar { thickness: 48.0, vertical: false };
+                let length = ui::widget_length(&gfx, change, bar, Fit::Full);
+                let mut c = Canvas::new(&gfx, (length * 1.5).ceil() as i32, 72, 1.5)?;
+                c.paint(Color::hex(panel, 1.0), |c| {
+                    ui::widget(c, change, &theme, bar, Fit::Full, Press::default());
+                });
+                save(&c, &dir, &format!("widget-{name}"));
             }
         }
         // The chart: partly learned, complete, specs only, one battery, and the middle of the animation.
@@ -245,7 +277,7 @@ fn main() -> windows::core::Result<()> {
 }
 
 fn on(theme: &Theme, pointer: Pointer, height: f32) -> Sheet<'_> {
-    Sheet { theme, pointer, height }
+    Sheet { theme, pointer, height, motion: Motion::default() }
 }
 
 fn flyout(gfx: &Gfx, height: f32) -> windows::core::Result<Canvas> {

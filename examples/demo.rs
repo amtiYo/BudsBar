@@ -4,7 +4,7 @@
 //!   cargo run --example demo -- WH-1000XM5 64
 //!
 //! After the name go the percentages of the left and the right one, or a single common one. Then the state: worn, out,
-//! case, closed (the lid closes over them at once), away or silent. The last number: the charge drops by one percent every that many seconds.
+//! case, closed (the lid closes over them at once), away, silent, or tour (worn, out, case and away in turn). The last number: the charge drops by one percent every that many seconds.
 //!
 //! To see an update, put a path to a newer exe into BUDSBAR_DEMO_UPDATE: in 15 seconds the demo replaces itself with it.
 
@@ -37,8 +37,9 @@ fn main() -> windows::core::Result<()> {
 
     let exit = app::run(
         move |events, wake, notify| {
-            loop {
-                let placement = match state.as_str() {
+            for turn in 0.. {
+                let state = if state == "tour" { ["worn", "out", "case", "away"][turn % 4] } else { state.as_str() };
+                let placement = match state {
                     "out" => Placement::Out,
                     "case" | "closed" => Placement::InCase,
                     _ => Placement::Worn,
@@ -48,7 +49,7 @@ fn main() -> windows::core::Result<()> {
                     Some(second) => Status::pair(unit(first), unit(second), Some(64)),
                     None => Status::whole(first),
                 };
-                let event = match state.as_str() {
+                let event = match state {
                     "away" => Event::Absent,
                     "silent" => Event::Silent(headset.clone()),
                     _ => Event::Status(headset.clone(), status, Source::Windows),

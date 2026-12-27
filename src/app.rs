@@ -17,7 +17,7 @@ use crate::sound;
 use crate::startup::Startup;
 use crate::status::Status;
 use crate::theme::Theme;
-use crate::ui::{self, Action, Bar, Fit, Hit, Pointer, Press};
+use crate::ui::{self, Action, Bar, Fit, Glow, Hit, Morph, Motion, Pointer, Press, Slide};
 use crate::update::{self, News, Updater};
 use crate::view::{self, Alarm, Level, Looks, View, Waiting};
 use std::cell::RefCell;
@@ -67,6 +67,12 @@ const CLOSE_MS: f32 = 140.0;
 const PAGE_MS: f32 = 220.0;
 const BARS_MS: f32 = 700.0;
 const HOVER_MS: f32 = 120.0;
+const LEAVE_MS: f32 = 220.0;
+const PRESS_MS: f32 = 80.0;
+/// A new charge or state takes the place of the old one.
+const CHANGE_MS: f32 = 360.0;
+/// The numbers of the chart. Short: they are read while the mouse goes on.
+const TOLD_MS: f32 = 110.0;
 const FLYOUT_MARGIN: f32 = 12.0;
 
 thread_local! {
@@ -130,6 +136,9 @@ struct App {
     /// Where this charge came from.
     source: Option<Source>,
     view: View,
+    /// What was seen before while `change` goes from 0 to 1.
+    was: Option<View>,
+    change: Tween,
     alarm: Alarm,
     autostart: bool,
     /// None when somebody else brings the updates.
@@ -154,7 +163,9 @@ struct App {
     widget_place: Option<(i32, i32)>,
     widget_canvas: Option<Canvas>,
     widget_hover: Tween,
-    widget_pressed: bool,
+    widget_press: Tween,
+    /// From where to where the widget goes on the taskbar when it becomes longer or shorter.
+    widget_slot: [(i32, i32); 2],
 
     flyout: HWND,
     /// A layer with the picture, there is one while the window is open. The compositor gets what is drawn in the
@@ -180,6 +191,12 @@ struct App {
     toggles: [Tween; 4],
     /// The list of activities over the settings.
     list: Tween,
+    /// What the mouse lights up and what it has just left: its light and how much it is pressed.
+    glow: Vec<(Action, Tween, Tween)>,
+    /// The mark goes from the option chosen before to the new one.
+    slide: Option<(Action, Action, Tween)>,
+    /// The band that the chart told about before, the one that it tells about now, and the way between them.
+    told: (Option<usize>, Option<usize>, Tween),
     /// What moved in the last frame.
     moving: Moving,
     copied: bool,
@@ -193,6 +210,7 @@ struct App {
 struct Moving {
     window: bool,
     page: bool,
+    change: bool,
     widget: bool,
 }
 
@@ -321,6 +339,8 @@ pub fn run(
             status: None,
             source: None,
             view,
+            was: None,
+            change: Tween::at(1.0),
             alarm: Alarm::default(),
             autostart,
             updater,
@@ -338,7 +358,8 @@ pub fn run(
             widget_place: None,
             widget_canvas: None,
             widget_hover: Tween::at(0.0),
-            widget_pressed: false,
+            widget_press: Tween::at(0.0),
+            widget_slot: [(0, 0); 2],
             flyout,
             layer: None,
             backdrop: false,
@@ -352,6 +373,9 @@ pub fn run(
             anchor: 0,
             bars: Tween::at(0.0),
             list: Tween::at(0.0),
+            glow: Vec::new(),
+            slide: None,
+            told: (None, None, Tween::at(1.0)),
             moving: Moving::default(),
             copied: false,
             pointer: Pointer::default(),
@@ -527,7 +551,7 @@ impl App {
             self.turn_page(Page::Main);
         }
         if view != self.view || self.widget_canvas.is_none() {
-            self.view = view;
+            self.change_view(view);
             self.gfx.forget();
             self.layout_widget();
             self.paint_flyout();
@@ -541,6 +565,24 @@ impl App {
                 unsafe { SetTimer(Some(self.hub), TIMER_AUTOCLOSE, AUTOCLOSE_MS, None) };
             }
         }
+    }
+
+    /// The new state comes in place of the old one, or of what was seen halfway.
+    fn change_view(&mut self, view: View) {
+        // The clock in the window may go on, nobody sees it while it is closed.
+        let widget = |v: &View| (v.level, v.form, v.buds, v.first.clone(), v.second.clone(), v.percent);
+        if self.flyout_canvas.is_some() || widget(&view) != widget(&self.view) {
+            let done = self.change.value();
+            self.widget_slot[0] = self.widget_drawn(done);
+            self.was = Some(self.was.take().map_or_else(|| self.view.clone(), |was| was.toward(&self.view, done)));
+            self.change = Tween::at(0.0);
+            self.change.go(1.0, CHANGE_MS);
+        }
+        self.view = view;
+    }
+
+    fn morph(&self) -> Morph<'_> {
+        Morph { from: self.was.as_ref(), to: &self.view, done: self.change.value() }
     }
 
     // ------------------------------------------------------------ widget
@@ -693,16 +735,23 @@ impl App {
         self.fit = FITS[fit];
         let (length, thickness) = (lengths[fit], bar.thickness());
         self.widget_center = end - length / 2;
+        let to = (end - length, end);
+        // The window has room for the widget before and after, and the widget goes inside of it.
+        let from = self.widget_slot[0];
+        let near = self.change.running() && !bar.vertical() && from.0 < to.1 && to.0 < from.1;
+        let from = if near { from } else { to };
+        self.widget_slot = [from, to];
+        let (start, end) = (from.0.min(to.0), from.1.max(to.1));
         let ((x, y), (width, height)) = match bar.vertical() {
-            true => ((0, end - length), (thickness, length)),
-            false => ((end - length, 0), (length, thickness)),
+            true => ((0, start), (thickness, end - start)),
+            false => ((start, 0), (end - start, thickness)),
         };
         if self.widget_canvas.as_ref().is_none_or(|c| (c.width, c.height, c.scale) != (width, height, bar.scale)) {
             self.widget_canvas = Canvas::new(&self.gfx, width, height, bar.scale).ok();
         }
         let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
         let _ = unsafe { SetWindowPos(widget, Some(HWND_TOP), x, y, width, height, flags) };
-        self.take_place(&bar, Some((end - length, end)));
+        self.take_place(&bar, Some((start, end)));
         self.paint_widget();
 
         let title = match self.view.percent {
@@ -715,6 +764,13 @@ impl App {
         let _ = unsafe { SetWindowTextW(widget, &HSTRING::from(title)) };
     }
 
+    /// Where the widget is on its way from one length to another.
+    fn widget_drawn(&self, done: f32) -> (i32, i32) {
+        let [from, to] = self.widget_slot;
+        let mix = |a: i32, b: i32| a + ((b - a) as f32 * done).round() as i32;
+        (mix(from.0, to.0), mix(from.1, to.1))
+    }
+
     /// Widgets of other programs that go around this one have to know that it has moved.
     fn take_place(&mut self, bar: &Taskbar, place: Option<(i32, i32)>) {
         if std::mem::replace(&mut self.widget_place, place) != place {
@@ -723,16 +779,21 @@ impl App {
     }
 
     fn paint_widget(&mut self) {
-        let (Some(widget), Some(bar), Some(canvas)) = (self.widget, self.taskbar, &mut self.widget_canvas) else {
+        let start = self.widget_drawn(self.change.value()).0 - self.widget_place.map_or(0, |p| p.0);
+        let (Some(widget), Some(bar), Some(mut canvas)) = (self.widget, self.taskbar, self.widget_canvas.take()) else {
             return;
         };
         // The button stays highlighted while the window is open.
         let hover = self.widget_hover.value().max(self.open.target());
         canvas.paint(Color(0.0, 0.0, 0.0, 0.0), |c| {
-            let press = Press { hover, down: self.widget_pressed };
-            ui::widget(c, &self.view, &self.theme, look(&bar), self.fit, press);
+            if !bar.vertical() {
+                c.shift = start as f32 / bar.scale;
+            }
+            let press = Press { hover, down: self.widget_press.value() };
+            ui::widget(c, self.morph(), &self.theme, look(&bar), self.fit, press);
         });
         let _ = canvas.present_layered(widget);
+        self.widget_canvas = Some(canvas);
     }
 
     fn moved(&mut self) {
@@ -772,6 +833,9 @@ impl App {
         (self.page, self.turn) = (page, Tween::at(1.0));
         self.pointer = Pointer::default();
         self.list = Tween::at(0.0);
+        self.glow.clear();
+        self.slide = None;
+        self.told = (None, None, Tween::at(1.0));
         // It has room for any page, so nothing is allocated while the window grows.
         let size = |v: f32| (v * bar.scale).round() as i32;
         let (w, h) = (size(ui::WIDTH), size(ui::TALLEST));
@@ -841,7 +905,29 @@ impl App {
         let _ = unsafe { SetWindowPos(self.flyout, Some(bar.window), x, y, w, h, flags) };
     }
 
+    /// The light, the numbers of the chart: all that goes after the mouse.
+    fn follow_pointer(&mut self) {
+        let Pointer { hover, pressed, .. } = self.pointer;
+        if let Some(action) = hover.filter(|h| !self.glow.iter().any(|g| g.0 == *h)) {
+            self.glow.push((action, Tween::at(0.0), Tween::at(0.0)));
+        }
+        for (action, light, press) in &mut self.glow {
+            let here = hover == Some(*action);
+            light.go(here as u8 as f32, if here { HOVER_MS } else { LEAVE_MS });
+            press.go((here && pressed) as u8 as f32, PRESS_MS);
+        }
+        let band = ui::band(self.pointer);
+        if band != self.told.1 {
+            // The mouse goes too fast for that: the numbers just change, otherwise they could not be read.
+            let hurry = self.told.2.running();
+            let mut way = Tween::at(hurry as u8 as f32);
+            way.go(1.0, TOLD_MS);
+            self.told = (self.told.1, band, way);
+        }
+    }
+
     fn paint_flyout(&mut self) {
+        self.follow_pointer();
         let (height, moves) = (self.page_height(), self.moves());
         let Some(canvas) = &mut self.flyout_canvas else { return };
         self.height.go(height, PAGE_MS);
@@ -860,12 +946,23 @@ impl App {
         let name = self.headset.as_ref().map_or("", |h| h.name.as_str());
         let mut hits = Vec::new();
         let theme = if self.backdrop { self.theme } else { self.theme.solid() };
-        let sheet = ui::Sheet { theme: &theme, pointer: self.pointer, height };
+        let glow = |(action, hover, press): &(Action, Tween, Tween)| Glow {
+            action: *action,
+            hover: hover.value(),
+            press: press.value(),
+        };
+        let motion = Motion {
+            glow: &self.glow.iter().map(glow).collect::<Vec<_>>(),
+            slide: self.slide.map(|(from, to, way)| Slide { from, to, done: way.value() }),
+            told: Some((self.told.0, self.told.2.value())),
+        };
+        let sheet = ui::Sheet { theme: &theme, pointer: self.pointer, height, motion };
+        let state = Morph { from: self.was.as_ref(), to: &self.view, done: self.change.value() };
         canvas.paint(theme.sheet, |c| {
             let settings = &self.store.settings;
             let draw = |c: &mut Canvas, page| match (page, &self.view.usage) {
                 (Page::Usage, Some(usage)) => ui::usage_page(c, sheet, usage, self.bars.value()),
-                (Page::Main | Page::Usage, _) => ui::main_page(c, sheet, &self.view, name),
+                (Page::Main | Page::Usage, _) => ui::main_page(c, sheet, state, name),
                 (Page::Settings, _) => ui::settings_page(c, sheet, settings, on, notes),
                 (Page::Widget, _) => ui::widget_page(c, sheet, settings, on, moves),
                 (Page::Languages, _) => ui::language_page(c, sheet, settings),
@@ -895,10 +992,14 @@ impl App {
     }
 
     fn moving(&self) -> Moving {
+        let page = [self.turn, self.height, self.bars, self.list, self.told.2];
+        let slide = self.slide.is_some_and(|s| s.2.running());
+        let glow = self.glow.iter().any(|(_, light, press)| light.running() || press.running());
         Moving {
             window: self.open.running(),
-            page: [self.turn, self.height, self.bars, self.list].iter().chain(&self.toggles).any(Tween::running),
-            widget: self.widget_hover.running(),
+            page: slide || glow || page.iter().chain(&self.toggles).any(Tween::running),
+            change: self.change.running(),
+            widget: self.widget_hover.running() || self.widget_press.running(),
         }
     }
 
@@ -917,18 +1018,26 @@ impl App {
             if now.window || before.window {
                 self.place_flyout();
             }
-            if now.page || before.page {
+            if now.page || before.page || now.change || before.change {
                 self.paint_flyout();
             }
         }
-        if now.widget || before.widget {
+        if before.change && !now.change {
+            // The window no longer needs room for the old length.
+            self.was = None;
+            self.layout_widget();
+        } else if now.widget || before.widget || now.change {
             self.paint_widget();
+        }
+        if !now.page {
+            self.glow.retain(|(_, light, _)| light.target() > 0.0);
         }
     }
 
     // ------------------------------------------------------------ actions
 
     fn act(&mut self, action: Action) {
+        let chosen = ui::chosen(&self.store.settings, action);
         let s = &mut self.store.settings;
         match action {
             Action::OpenSettings => return self.turn_page(Page::Settings),
@@ -990,6 +1099,19 @@ impl App {
         let s = &self.store.settings;
         for (tween, on) in self.toggles.iter_mut().zip([s.signal, self.autostart, s.auto_update, s.hide_when_away]) {
             tween.go(on as u8 as f32, HOVER_MS);
+        }
+        if let (Some(from), Some(to)) = (chosen, ui::chosen(s, action))
+            && from != to
+        {
+            let way = match self.slide {
+                Some((before, _, way)) if before == to && way.running() => way.reversed(PAGE_MS),
+                _ => {
+                    let mut way = Tween::at(0.0);
+                    way.go(1.0, PAGE_MS);
+                    way
+                }
+            };
+            self.slide = Some((from, to, way));
         }
         self.store.save();
         self.refresh();
@@ -1245,22 +1367,23 @@ unsafe extern "system" fn widget_proc(window: HWND, msg: u32, wparam: WPARAM, lp
         }
         WM_MOUSELEAVE => {
             with(|app| {
-                app.widget_pressed = false;
-                app.widget_hover.go(0.0, HOVER_MS);
+                app.widget_press.go(0.0, LEAVE_MS);
+                app.widget_hover.go(0.0, LEAVE_MS);
                 app.paint_widget();
             });
             return LRESULT(0);
         }
         WM_LBUTTONDOWN => {
             with(|app| {
-                app.widget_pressed = true;
+                app.widget_press.go(1.0, PRESS_MS);
                 app.paint_widget();
             });
             return LRESULT(0);
         }
         WM_LBUTTONUP => {
             with(|app| {
-                if std::mem::take(&mut app.widget_pressed) {
+                if app.widget_press.target() > 0.0 {
+                    app.widget_press.go(0.0, LEAVE_MS);
                     app.click_widget(Page::Main);
                     app.paint_widget();
                 }
