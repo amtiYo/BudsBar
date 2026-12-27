@@ -4,7 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org). What users will notic
 
 ## Unreleased
 
-- The volume of the low battery sound can be changed in the settings. The usual volume is in the middle, and moving the slider plays the sound.
+- The volume of the low battery sound can be changed in the settings. The slider follows hearing, so every part of its way changes the loudness equally. Letting it go plays the sound.
 
 ## 0.6.0 - 2026-12-26
 

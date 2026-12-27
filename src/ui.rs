@@ -5,7 +5,7 @@ use crate::gfx::{Align, Canvas, Color, Font, Gfx, Rect};
 use crate::icons::{self, Fill};
 use crate::lang::{Lang, fill};
 use crate::models::Form;
-use crate::settings::{Activity, Percents, QUIETEST, SecondLine, Settings};
+use crate::settings::{Activity, Percents, QUIETEST, SecondLine, Settings, audible};
 use crate::theme::Theme;
 use crate::update;
 use crate::view::{Gauge, Kind, Level, Part, Usage, View};
@@ -308,9 +308,9 @@ impl<'a> Page<'a> {
     }
 
     /// The slider of the volume, like the ones of Windows 11. One that is not `active` can't be moved.
-    fn slider(&mut self, y: f32, volume: u32, active: bool) {
+    fn slider(&mut self, y: f32, volume: f32, active: bool) {
         let t = *self.t;
-        let share = (volume.clamp(QUIETEST, 100) - QUIETEST) as f32 / (100 - QUIETEST) as f32;
+        let share = (volume - QUIETEST) / (100.0 - QUIETEST);
         let x = SLIDER + THUMB + share * SLIDER_WAY;
         // The thumb is translucent while the row is dimmed, so the track doesn't go under it.
         let (from, to) = (x - THUMB, x + THUMB);
@@ -438,10 +438,10 @@ const SLIDER: f32 = MARGIN + 34.0;
 const THUMB: f32 = 9.0;
 const SLIDER_WAY: f32 = RIGHT - SLIDER - 2.0 * THUMB;
 
-/// The volume under the mouse, in steps of five.
-pub fn volume_at(x: f32) -> u32 {
+/// The volume under the mouse.
+pub fn volume_at(x: f32) -> f32 {
     let share = ((x - SLIDER - THUMB) / SLIDER_WAY).clamp(0.0, 1.0);
-    QUIETEST + (share * (100 - QUIETEST) as f32 / 5.0).round() as u32 * 5
+    audible(QUIETEST + share * (100.0 - QUIETEST))
 }
 
 /// Some languages need a long sentence for a workout: it is set a bit smaller, to stand in one line.
@@ -799,8 +799,10 @@ mod tests {
 
     #[test]
     fn slider_reaches_both_ends() {
-        assert_eq!([-50.0, SLIDER, RIGHT, WIDTH + 50.0].map(volume_at), [5, 5, 100, 100]);
-        assert_eq!(volume_at(SLIDER + THUMB + SLIDER_WAY * 45.0 / 95.0), 50);
+        assert_eq!([-50.0, SLIDER, RIGHT, WIDTH + 50.0].map(volume_at), [QUIETEST, QUIETEST, 100.0, 100.0]);
+        assert_eq!(volume_at(SLIDER + THUMB + SLIDER_WAY / 2.0), 55.0);
+        // Even on a display with the scale of 300% every pixel is a place of its own.
+        assert!(volume_at(200.0) < volume_at(200.0 + 1.0 / 3.0));
     }
 
     /// Room for a text next to what stands in the same row.

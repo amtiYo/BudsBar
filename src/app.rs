@@ -1017,7 +1017,7 @@ impl App {
             VK_ESCAPE if self.page != Page::Main => self.turn_page(self.page.parent()),
             VK_ESCAPE => self.close_flyout(),
             VK_LEFT | VK_RIGHT if self.pointer.focus == Some(Action::Volume) => {
-                self.store.settings.change_volume(if key == VK_LEFT { -5 } else { 5 });
+                self.store.settings.change_volume(if key == VK_LEFT { -2.0 } else { 2.0 });
                 self.act(Action::Volume);
             }
             VK_TAB | VK_DOWN | VK_UP | VK_RIGHT | VK_LEFT if !self.hits.is_empty() => {

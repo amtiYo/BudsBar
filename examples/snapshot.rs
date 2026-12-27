@@ -169,9 +169,9 @@ fn main() -> windows::core::Result<()> {
         }
         // The volume: under the mouse, under the keyboard, and dimmed together with the signal.
         for (name, volume, signal, pointer) in [
-            ("hover", 100, true, Pointer { hover: Some(ui::Action::Volume), ..Default::default() }),
-            ("focus", 5, true, Pointer { focus: Some(ui::Action::Volume), ..Default::default() }),
-            ("off", 50, false, Pointer::default()),
+            ("hover", 100.0, true, Pointer { hover: Some(ui::Action::Volume), ..Default::default() }),
+            ("focus", 10.0, true, Pointer { focus: Some(ui::Action::Volume), ..Default::default() }),
+            ("off", 66.0, false, Pointer::default()),
         ] {
             let settings = Settings { volume, signal, ..Default::default() };
             let toggles = ui::Toggles { signal: signal as u8 as f32, ..toggles };
