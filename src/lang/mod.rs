@@ -190,7 +190,6 @@ texts! {
     about: Line,
 
     // On the taskbar, under the percentage.
-    charging_short: Line,
     /// Not enough for one game, episode or whatever time is counted in.
     charge_now: Line,
 
@@ -232,8 +231,6 @@ texts! {
     away: Line,
     away_hint: Line,
     last_seen: Line,
-    /// They lie in the closed case: the charge by our own count.
-    filled_in_case: Line,
     /// When they will be full.
     full_at: Line,
     just_now: Line,

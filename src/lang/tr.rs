@@ -59,7 +59,6 @@ pub static TEXT: Text = Text {
             object: &["{n} yolculuğa"],
         },
     ],
-    charging_short: "şarj oluyor",
     charge_now: "şarj edin",
 
     time_left: "{time} kaldı",
@@ -89,8 +88,7 @@ pub static TEXT: Text = Text {
     away: "Kulaklık bağlı değil",
     away_hint: "Bluetooth ile bu bilgisayara bağlayın",
     last_seen: "Son şarj: {percent}, {ago}",
-    filled_in_case: "Kutudaki şarj: yaklaşık {percent}",
-    full_at: "Tam şarj: yaklaşık {clock}",
+    full_at: "Tam şarj: ~{clock}",
     just_now: "az önce",
     minutes_ago: "{n} dk önce",
     hours_ago: "{n} sa önce",

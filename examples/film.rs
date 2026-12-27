@@ -258,13 +258,14 @@ impl<W: Write> Film<W> {
         self.over_time(1.3, |film, t| {
             let add = (t * 26.0) as u8;
             film.status = Some(pair(left + add, right + add, Placement::InCase));
-            film.refilled = Some(Refilled { percent: right + add, minutes: Some(66.0 - 18.0 * t) });
+            film.refilled = Some(Refilled { percents: [left + add, right + add], minutes: Some(66.0 - 18.0 * t) });
             film.clock = clock + 18.0 * t;
         })?;
         self.wait(0.5)?;
         self.over_time(1.5, |film, t| {
             film.status = None;
-            film.refilled = Some(Refilled { percent: 38 + (t * 47.0) as u8, minutes: Some(48.0 - 34.0 * t) });
+            let percents = [left, right].map(|p| p + 26 + (t * 47.0) as u8);
+            film.refilled = Some(Refilled { percents, minutes: Some(48.0 - 34.0 * t) });
             film.clock = clock + 18.0 + 34.0 * t;
         })?;
         self.wait(0.5)?;

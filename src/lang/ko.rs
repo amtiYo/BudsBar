@@ -35,7 +35,6 @@ pub static TEXT: Text = Text {
             many: "이동", length: "이동 시간", one: "이동 한 번", count: &["이동 {n}번"], object: &[]
         },
     ],
-    charging_short: "충전 중",
     charge_now: "충전 필요",
 
     time_left: "{time} 남음",
@@ -65,8 +64,7 @@ pub static TEXT: Text = Text {
     away: "헤드폰이 연결되지 않음",
     away_hint: "Bluetooth로 이 PC에 연결하세요",
     last_seen: "{ago} {percent} 남음",
-    filled_in_case: "케이스 안 충전량: 약 {percent}",
-    full_at: "{clock}쯤 완전 충전",
+    full_at: "~{clock}에 완전 충전",
     just_now: "방금",
     minutes_ago: "{n}분 전",
     hours_ago: "{n}시간 전",

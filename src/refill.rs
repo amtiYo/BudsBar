@@ -41,10 +41,17 @@ pub struct Refill {
 /// What is in the case now.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Refilled {
-    /// Of the battery that has less.
-    pub percent: u8,
+    /// Left and right. The same number twice if there is one battery.
+    pub percents: [u8; 2],
     /// Until both are full. None when they already are.
     pub minutes: Option<f32>,
+}
+
+impl Refilled {
+    /// Of the battery that has less.
+    pub fn lower(&self) -> u8 {
+        self.percents[0].min(self.percents[1])
+    }
 }
 
 /// How much charging one percent takes, in the fast percents.
@@ -107,8 +114,8 @@ impl Refill {
             return None;
         }
         let speed = self.speed.time(EXPECTED, EXPECTED_WEIGHT);
-        let mut result = Refilled { percent: 100, minutes: None };
-        for battery in batteries {
+        let mut result = Refilled { percents: [100; 2], minutes: None };
+        for (battery, filled) in batteries.into_iter().zip(&mut result.percents) {
             let hours = (now - battery.since) / 3600.0;
             if !(0.0..=FORGET_HOURS).contains(&hours) {
                 return None;
@@ -119,7 +126,7 @@ impl Refill {
                 percent += 1;
                 left -= work(percent) * speed;
             }
-            result.percent = result.percent.min(percent);
+            *filled = percent;
             if percent < 100 {
                 let rest = (percent + 1..=100).map(work).sum::<f32>() * speed - left;
                 result.minutes = Some(result.minutes.unwrap_or(0.0).max(rest * 60.0));
@@ -152,15 +159,15 @@ mod tests {
         assert!(!refill.observe(&both(40, 50, Placement::InCase), 30.0), "nothing new");
         // 1.5% a minute until these headphones are known.
         let now = refill.estimate(Some(64), 20.5 * MINUTE).unwrap();
-        assert_eq!(now.percent, 70);
+        assert_eq!(now.percents, [70, 80], "each has its own charge");
         // Ten fast percents and twenty slow ones are left.
         assert!((now.minutes.unwrap() - (10.0 + 20.0 * SLOWDOWN) / 1.5).abs() < 1.0);
         let mut last = 0;
         for minute in 0..200 {
             let now = refill.estimate(None, minute as f64 * MINUTE).unwrap();
-            assert!(now.percent >= last);
-            assert_eq!(now.minutes.is_none(), now.percent == 100);
-            last = now.percent;
+            assert!(now.lower() >= last);
+            assert_eq!(now.minutes.is_none(), now.lower() == 100);
+            last = now.lower();
         }
         assert_eq!(last, 100);
         // An empty case gives nothing, and by tomorrow they may be anywhere.
@@ -173,8 +180,8 @@ mod tests {
         let mut refill = Refill::default();
         refill.observe(&both(40, 50, Placement::InCase), 0.0);
         let rest = refill.estimate(None, 0.0).unwrap().minutes.unwrap() as f64;
-        assert!(refill.estimate(None, (rest - 0.5) * MINUTE).unwrap().percent < 100);
-        assert_eq!(refill.estimate(None, (rest + 0.5) * MINUTE).unwrap().percent, 100);
+        assert!(refill.estimate(None, (rest - 0.5) * MINUTE).unwrap().lower() < 100);
+        assert_eq!(refill.estimate(None, (rest + 0.5) * MINUTE).unwrap().lower(), 100);
         let later = refill.estimate(None, 10.0 * MINUTE).unwrap().minutes.unwrap() as f64;
         assert!((rest - later - 10.0).abs() < 0.05, "it goes like a clock: {rest} -> {later}");
     }
@@ -189,7 +196,7 @@ mod tests {
             refill.observe(&both(60, 60, Placement::Worn), start + 11.0 * MINUTE);
         }
         refill.observe(&both(30, 30, Placement::InCase), 1e6);
-        let now = refill.estimate(None, 1e6 + 10.0 * MINUTE).unwrap().percent;
+        let now = refill.estimate(None, 1e6 + 10.0 * MINUTE).unwrap().lower();
         assert!((54..=60).contains(&now), "3% a minute: {now}");
     }
 
@@ -217,7 +224,7 @@ mod tests {
             refill.observe(&Status::pair(idle, unit(31, Placement::InCase), case), 5.0 * MINUTE);
             refill.estimate(case, 7.0 * MINUTE)
         };
-        assert!(closed_with(Some(100)).unwrap().percent > 31);
+        assert!(closed_with(Some(100)).unwrap().lower() > 31);
         assert_eq!(closed_with(Some(3)), None, "the case is empty");
         assert_eq!(closed_with(None), None, "nobody knows what the case has");
     }
@@ -231,7 +238,7 @@ mod tests {
         // The lid closes over the left one, later the right one joins it.
         refill.observe(&Status::pair(Unit::ABSENT, unit(55, Placement::Worn), None), 60.0);
         refill.observe(&Status::pair(Unit::ABSENT, unit(55, Placement::InCase), None), 600.0);
-        assert!(refill.estimate(None, 600.0).unwrap().percent > 50);
+        assert!(refill.estimate(None, 600.0).unwrap().lower() > 50);
         // The case doesn't charge them: it is empty.
         let idle = Unit { charging: false, ..inside };
         refill.observe(&Status::pair(idle, idle, None), 700.0);

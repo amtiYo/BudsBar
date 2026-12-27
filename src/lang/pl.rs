@@ -65,7 +65,6 @@ pub static TEXT: Text = Text {
             object: &[],
         },
     ],
-    charging_short: "ładują się",
     charge_now: "do ładowania",
 
     time_left: "Jeszcze {time}",
@@ -95,8 +94,7 @@ pub static TEXT: Text = Text {
     away: "Słuchawki niepołączone",
     away_hint: "Wymagane połączenie przez Bluetooth",
     last_seen: "Ostatni stan: {percent}, {ago}",
-    filled_in_case: "Stan w etui: około {percent}",
-    full_at: "Pełna bateria około {clock}",
+    full_at: "Pełna bateria o ~{clock}",
     just_now: "przed chwilą",
     minutes_ago: "{n} min temu",
     hours_ago: "{n} h temu",

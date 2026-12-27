@@ -53,7 +53,6 @@ pub static TEXT: Text = Text {
         },
         Words { many: "Trips", length: "Trip length", one: "one trip", count: &["{n} trip", "{n} trips"], object: &[] },
     ],
-    charging_short: "charging",
     charge_now: "charge now",
 
     time_left: "{time} left",
@@ -83,8 +82,7 @@ pub static TEXT: Text = Text {
     away: "Headphones not connected",
     away_hint: "Connect them to this PC over Bluetooth",
     last_seen: "Last known charge: {percent}, {ago}",
-    filled_in_case: "Charge in the case: about {percent}",
-    full_at: "Full at about {clock}",
+    full_at: "Full at ~{clock}",
     just_now: "just now",
     minutes_ago: "{n} min ago",
     hours_ago: "{n} h ago",

@@ -65,7 +65,6 @@ pub static TEXT: Text = Text {
             object: &["{n} поїздку", "{n} поїздки", "{n} поїздок"],
         },
     ],
-    charging_short: "заряджаються",
     charge_now: "зарядіть",
 
     time_left: "Залишилося {time}",
@@ -95,8 +94,7 @@ pub static TEXT: Text = Text {
     away: "Навушники не підключені",
     away_hint: "Підключіть їх до комп'ютера через Bluetooth",
     last_seen: "Останній заряд: {percent}, {ago}",
-    filled_in_case: "Заряд у кейсі: приблизно {percent}",
-    full_at: "Повний заряд приблизно о {clock}",
+    full_at: "Повний заряд о ~{clock}",
     just_now: "щойно",
     minutes_ago: "{n} хв тому",
     hours_ago: "{n} год тому",

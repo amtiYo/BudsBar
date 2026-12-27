@@ -55,7 +55,7 @@
 - The widget shows the charge of one earbud or of both, and the second line can be turned off.
 - Half an hour before the end, or whenever you choose, the widget turns red and a short sound plays. Nothing pops up over a full-screen game.
 - The chart shows how many minutes every ten percent lasts, for the left and the right earbud separately. A worn battery loses its last percents several times faster, and here it is visible.
-- While they charge in the closed case, the widget shows about how much they have by now, and the window tells when they will be full. BudsBar learns the speed from your headphones.
+- While they charge in the closed case, the widget shows about how much they have by now, and the window shows it for each earbud and tells when both will be full. BudsBar learns the speed from your headphones.
 - After two months the chart also tells how the battery life has changed.
 - 13 languages, light, dark and high-contrast themes, any scale, taskbar at any edge of the screen.
 

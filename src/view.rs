@@ -264,7 +264,10 @@ pub fn build(input: &Input) -> View {
         .map(|u| (u.percent as f32 / 100.0, u.present() && (u.worn() || !any_worn && level != Level::Resting))),
         percent: Some(estimate.percent),
         worn: any_worn,
-        first: match (settings.percents, status.charge) {
+        first: match (
+            if doing == Doing::Charging { while_charging(settings) } else { settings.percents },
+            status.charge,
+        ) {
             (Percents::Nothing, _) => None,
             (Percents::Both, Charge::Pair([left, right])) if left.present() && right.present() => {
                 Some(lang.percent(format!("{}  {}", left.percent, right.percent)))
@@ -274,7 +277,8 @@ pub fn build(input: &Input) -> View {
         // The gray icon already says that they are off, no need to write it.
         second: match settings.second() {
             SecondLine::Nothing => None,
-            _ if doing == Doing::Charging => Some(lang.charging_short.into()),
+            // The green icon says that they charge, and the charge takes the whole place.
+            _ if doing == Doing::Charging => None,
             SecondLine::Matches if matches == 0 => Some(lang.charge_now.into()),
             SecondLine::Matches => Some(lang.count(lang.words(settings.activity).count, matches)),
             SecondLine::Time => Some(lang.duration_short(estimate.minutes)),
@@ -333,41 +337,71 @@ fn waiting(input: &Input) -> View {
         Waiting::Connecting => (lang.connecting, lang.connecting_hint.into()),
         Waiting::Silent => (lang.unknown, lang.unknown_hint.into()),
         Waiting::Away => {
-            let detail = match (input.refilled, input.last_seen) {
-                (Some(r), _) => fill(lang.filled_in_case, [("percent", &lang.percent(r.percent))]),
-                (None, Some(seen)) => {
+            if let Some(refilled) = input.refilled {
+                return filling(refilled, input);
+            }
+            let detail = match input.last_seen {
+                Some(seen) => {
                     let (percent, ago) = (lang.percent(seen.percent), lang.ago(input.now - seen.at));
                     lang.sentence(fill(lang.last_seen, [("percent", &percent), ("ago", &ago)]))
                 }
-                (None, None) => lang.away_hint.into(),
+                None => lang.away_hint.into(),
             };
             (lang.away, detail)
         }
     };
-    // Once they are connected, there will be a real number in a second.
-    let refilled = input.refilled.filter(|_| input.waiting == Waiting::Away);
-    let full = refilled.and_then(|r| r.minutes);
     View {
         level: Level::Away,
         form: input.looks.form,
-        buds: [refilled.map_or((0.0, false), |r| (r.percent as f32 / 100.0, true)); 2],
+        buds: [(0.0, false); 2],
         percent: None,
         worn: false,
-        first: refilled
-            .filter(|_| input.settings.percents != Percents::Nothing)
-            .map(|r| lang.percent(format!("~{}", r.percent))),
-        second: full.filter(|_| input.settings.second() != SecondLine::Nothing).map(|_| lang.charging_short.into()),
+        first: None,
+        second: None,
         title: title.into(),
         detail,
         gauge: None,
         parts: Vec::new(),
-        footer: match (full, input.case) {
-            (Some(minutes), _) => full_at(minutes, input),
-            (None, Some(case)) => fill(lang.case_was, [("percent", &lang.percent(case))]),
-            (None, None) => String::new(),
-        },
+        footer: case_was(input),
         usage: input.last_seen.map(|_| Usage::new(input, None)),
     }
+}
+
+/// What charge the widget shows while they charge. There is no time left to tell then, so whoever has chosen
+/// only the time sees the charge instead of it.
+fn while_charging(settings: &Settings) -> Percents {
+    match settings.percents {
+        Percents::Nothing if settings.second() != SecondLine::Nothing => Percents::Both,
+        chosen => chosen,
+    }
+}
+
+/// They charge in the closed case and are silent: the charge by our own count is what matters here.
+fn filling(refilled: Refilled, input: &Input) -> View {
+    let lang = input.lang;
+    let [left, right] = refilled.percents;
+    // The sign goes outside: in Turkish the percent sign stands first.
+    let about = |percent| format!("~{}", lang.percent(percent));
+    View {
+        buds: refilled.percents.map(|p| (p as f32 / 100.0, true)),
+        percent: Some(refilled.lower()),
+        first: match while_charging(input.settings) {
+            Percents::Nothing => None,
+            Percents::Both if left != right => Some(format!("~{}", lang.percent(format!("{left}  ~{right}")))),
+            _ => Some(about(refilled.lower())),
+        },
+        title: match left == right {
+            true => about(left),
+            false => fill(lang.two_rates, [("left", &about(left)), ("right", &about(right))]),
+        },
+        detail: refilled.minutes.map_or(lang.in_case.into(), |minutes| full_at(minutes, input)),
+        ..waiting(&Input { refilled: None, ..*input })
+    }
+}
+
+fn case_was(input: &Input) -> String {
+    let lang = input.lang;
+    input.case.map_or(String::new(), |case| fill(lang.case_was, [("percent", &lang.percent(case))]))
 }
 
 fn enough(matches: u32, input: &Input) -> String {
@@ -550,7 +584,7 @@ mod tests {
         let show = |status: &Status| show_with(Lang::ENGLISH, status, &forecast, LOOKS, &Settings::default());
         let say = |status: &Status| {
             let v = show(status);
-            (v.level, v.title, v.detail, v.second.unwrap())
+            (v.level, v.title, v.detail, v.second.unwrap_or_default())
         };
         let line = |level, title: &str, detail: &str, second: &str| (level, title.into(), detail.into(), second.into());
         // 20% an hour: five hours in a full charge, five pieces of the bar.
@@ -587,6 +621,39 @@ mod tests {
         assert_eq!(show(&Status::whole(70), Percents::Both).0, Some("70%".into()));
         let gone = Unit { placement: Placement::Offline, ..bud(0) };
         assert_eq!(show(&Status::pair(bud(61), gone, None), Percents::Both).0, Some("61%".into()));
+    }
+
+    #[test]
+    fn widget_shows_the_charge_while_charging() {
+        let inside = |percent| Unit { percent, placement: Placement::InCase, charging: true };
+        let status = Status::pair(inside(41), inside(38), None);
+        let (forecast, refilled) = (Forecast::default(), Some(Refilled { percents: [65, 53], minutes: Some(25.0) }));
+        let show = |percents, second_line| {
+            let settings = Settings { percents, second_line, ..Default::default() };
+            let open = show_with(Lang::ENGLISH, &status, &forecast, LOOKS, &settings);
+            let closed = build(&Input {
+                lang: Lang::ENGLISH,
+                looks: LOOKS,
+                waiting: Waiting::Away,
+                status: None,
+                estimate: None,
+                case: None,
+                last_seen: None,
+                refilled,
+                wear: None,
+                forecast: &forecast,
+                settings: &settings,
+                now: 0.0,
+                clock: 0.0,
+                tell,
+            });
+            assert_eq!((open.second, closed.second), (None, None));
+            [open.first, closed.first].map(Option::unwrap_or_default)
+        };
+        assert_eq!(show(Percents::One, SecondLine::Time), ["38%", "~53%"]);
+        assert_eq!(show(Percents::Both, SecondLine::Time), ["41  38%", "~65  ~53%"]);
+        assert_eq!(show(Percents::Nothing, SecondLine::Time), ["41  38%", "~65  ~53%"], "instead of the time");
+        assert_eq!(show(Percents::Nothing, SecondLine::Nothing), ["", ""], "only the icon is wanted");
     }
 
     #[test]
@@ -801,20 +868,23 @@ mod tests {
             })
         };
         let say = |v: View| (v.first, v.second, v.detail, v.footer);
-        let filling = away(Waiting::Away, Some(Refilled { percent: 65, minutes: Some(25.0) }));
-        assert_eq!((filling.level, filling.percent, filling.buds), (Level::Away, None, [(0.65, true); 2]));
+        let filling = away(Waiting::Away, Some(Refilled { percents: [65, 53], minutes: Some(25.0) }));
+        assert_eq!((filling.level, filling.percent), (Level::Away, Some(53)));
+        assert_eq!(filling.buds, [(0.65, true), (0.53, true)], "each icon has its own level");
+        assert_eq!(filling.title, "~65% and ~53%");
         let line = |first: Option<&str>, second: Option<&str>, detail: &str, footer: &str| {
             (first.map(String::from), second.map(String::from), detail.into(), footer.into())
         };
-        let texts = line(Some("~65%"), Some("charging"), "Charge in the case: about 65%", "Full at about 16:25");
+        let texts = line(Some("~53%"), None, "Full at ~16:25", "Last known case charge: 64%");
         assert_eq!(say(filling), texts);
-        let full = away(Waiting::Away, Some(Refilled { percent: 100, minutes: None }));
-        let texts = line(Some("~100%"), None, "Charge in the case: about 100%", "Last known case charge: 64%");
+        let full = away(Waiting::Away, Some(Refilled { percents: [100; 2], minutes: None }));
+        assert_eq!(full.title, "~100%");
+        let texts = line(Some("~100%"), None, "In the case", "Last known case charge: 64%");
         assert_eq!(say(full), texts);
         let texts = line(None, None, "Last known charge: 42%, 15 min ago", "Last known case charge: 64%");
         assert_eq!(say(away(Waiting::Away, None)), texts);
         // Connected again: no guesses.
-        assert_eq!(away(Waiting::Connecting, Some(Refilled { percent: 65, minutes: Some(25.0) })).first, None);
+        assert_eq!(away(Waiting::Connecting, Some(Refilled { percents: [65, 53], minutes: Some(25.0) })).first, None);
     }
 
     #[test]

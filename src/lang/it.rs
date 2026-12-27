@@ -65,7 +65,6 @@ pub static TEXT: Text = Text {
             object: &[],
         },
     ],
-    charging_short: "in carica",
     charge_now: "da caricare",
 
     time_left: "Ancora {time}",
@@ -95,8 +94,7 @@ pub static TEXT: Text = Text {
     away: "Cuffie non connesse",
     away_hint: "Collegare le cuffie a questo PC via Bluetooth",
     last_seen: "Ultima carica: {percent}, {ago}",
-    filled_in_case: "Carica nella custodia: circa {percent}",
-    full_at: "Carica completa: circa {clock}",
+    full_at: "Carica completa: ~{clock}",
     just_now: "proprio ora",
     minutes_ago: "{n} min fa",
     hours_ago: "{n} h fa",

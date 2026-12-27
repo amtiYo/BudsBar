@@ -25,7 +25,6 @@ pub static TEXT: Text = Text {
         Words { many: "運動", length: "運動の長さ", one: "運動1回", count: &["運動{n}回"], object: &[] },
         Words { many: "移動", length: "移動の長さ", one: "移動1回", count: &["移動{n}回"], object: &[] },
     ],
-    charging_short: "充電中",
     charge_now: "要充電",
 
     time_left: "残り{time}",
@@ -55,8 +54,7 @@ pub static TEXT: Text = Text {
     away: "ヘッドホン未接続",
     away_hint: "BluetoothでこのPCに接続してください",
     last_seen: "{ago}は{percent}でした",
-    filled_in_case: "ケース内の残量：約{percent}",
-    full_at: "{clock}ごろ充電完了",
+    full_at: "~{clock}に充電完了",
     just_now: "さきほど",
     minutes_ago: "{n}分前",
     hours_ago: "{n}時間前",

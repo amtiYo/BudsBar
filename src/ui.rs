@@ -81,7 +81,9 @@ fn lines(gfx: &Gfx, v: &View, bar: Bar, fit: Fit) -> (Option<String>, Option<Str
         // The only line takes the place of the percentage.
         return (v.second.clone().filter(|s| fits(s, PERCENT)), None);
     };
-    let first = Some(first.clone()).filter(|s| fits(s, PERCENT)).or(v.percent.map(|p| gfx.lang().percent(p)));
+    let about = if v.level == Level::Away { "~" } else { "" };
+    let one = || v.percent.map(|p| format!("{about}{}", gfx.lang().percent(p)));
+    let first = Some(first.clone()).filter(|s| fits(s, PERCENT)).or_else(one);
     (first, v.second.clone().filter(|s| fit == Fit::Full && fits(s, SECOND)))
 }
 
@@ -127,7 +129,8 @@ pub fn widget(c: &mut Canvas, v: &View, t: &Theme, bar: Bar, fit: Fit, press: Pr
     c.fill(button, 4.0, if press.down { t.pressed } else { t.hover }.fade(press.hover));
     c.stroke(button, 4.0, 1.0, t.line.fade(press.hover * 0.8));
 
-    let fill = level_fill(t, v.level, t.text);
+    // Those that are away have a color only while they charge in the case.
+    let fill = if v.level == Level::Away { t.good_fill } else { level_fill(t, v.level, t.text) };
     let calm = matches!(v.level, Level::Good | Level::Charging | Level::Resting);
     let quiet = if calm { t.muted } else { level_color(t, v.level, t.text) };
 
@@ -481,7 +484,7 @@ pub fn main_page(c: &mut Canvas, sheet: Sheet, v: &View, name: &str) -> Vec<Hit>
     p.icon_button(glyph::SETTINGS, (RIGHT - 9.0, p.footer_mid()), Action::OpenSettings);
 
     let Some(pieces) = v.gauge else {
-        headset(p.c, v, t, t.muted, (MID - icons::whole_width(v.form) * 1.25, 66.0), 2.5);
+        headset(p.c, v, t, t.good_fill, (MID - icons::whole_width(v.form) * 1.25, 66.0), 2.5);
         p.c.text(&v.title, Font::display(20.0), MID, 148.0, Align::Center, t.text);
         p.c.text(&v.detail, BODY, MID, 176.0, Align::Center, t.muted);
         return p.hits;
@@ -854,11 +857,15 @@ mod tests {
             for text in [lang.connecting, lang.unknown, lang.away] {
                 check(text, Font::display(20.0), whole);
             }
+            let both = [88, 100].map(|p| format!("~{}", lang.percent(p)));
+            let both = fill(lang.two_rates, [("left", &both[0]), ("right", &both[1])]);
+            check(&both, Font::display(20.0), whole);
             let detail = [
                 fill(lang.left_until, [("time", &about), ("clock", "10:08 PM")]),
                 fill(lang.charge_soon, [("time", &lang.duration(59.0))]),
                 fill(lang.last_seen, [("percent", &lang.percent(88)), ("ago", &lang.ago(59.0 * 60.0))]),
-                fill(lang.filled_in_case, [("percent", &lang.percent(100))]),
+                fill(lang.full_at, [("clock", "10:08 PM")]),
+                lang.in_case.into(),
                 fill(lang.already_time, [("time", &about)]),
                 fill(lang.full_charge, [("time", &about)]),
                 fill(lang.until, [("clock", "10:08 PM")]),

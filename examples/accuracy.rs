@@ -112,7 +112,7 @@ fn refills(text: &str) {
         if let (Some(promised), Some(real)) = (refill.estimate(None, at), real)
             && minutes >= CLOSED
         {
-            println!("{minutes:>6.0} min {:>8}% {real:>5}%", promised.percent);
+            println!("{minutes:>6.0} min {:>8}% {real:>5}%", promised.lower());
         }
         refill.observe(&status, at);
         heard = at;

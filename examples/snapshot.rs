@@ -77,8 +77,8 @@ fn main() -> windows::core::Result<()> {
                     case: Some(64),
                     last_seen: Some(Seen { percent: 42, at: 0.0 }),
                     refilled: match *name {
-                        "away-case" | "charging" => Some(Refilled { percent: 65, minutes: Some(27.0) }),
-                        "away-full" => Some(Refilled { percent: 100, minutes: None }),
+                        "away-case" | "charging" => Some(Refilled { percents: [65, 38], minutes: Some(27.0) }),
+                        "away-full" => Some(Refilled { percents: [100; 2], minutes: None }),
                         _ => None,
                     },
                     wear: None,
@@ -204,7 +204,7 @@ fn main() -> windows::core::Result<()> {
     let model = recognize(MINE, 0, None).unwrap();
     let forecast = Forecast::default();
     let settings = Settings::default();
-    let v = view::build(&view::Input {
+    let input = view::Input {
         lang,
         looks: Looks { form: model.form, case: model.case },
         waiting: Waiting::Away,
@@ -219,11 +219,16 @@ fn main() -> windows::core::Result<()> {
         now: 0.0,
         clock: 980.0,
         tell: shell::time_of_day,
-    });
-    let height = ui::main_height(&v);
-    let mut c = flyout(&gfx, height)?;
-    c.paint(theme.sheet, |c| drop(ui::main_page(c, on(&theme, Pointer::default(), height), &v, MINE)));
-    save(&c, &dir, "flyout-main-contrast");
+    };
+    let refilled = Some(Refilled { percents: [65, 38], minutes: Some(27.0) });
+    let away = view::Input { status: None, estimate: None, refilled, ..input };
+    for (name, input) in [("main", &input), ("away-case", &away)] {
+        let v = view::build(input);
+        let height = ui::main_height(&v);
+        let mut c = flyout(&gfx, height)?;
+        c.paint(theme.sheet, |c| drop(ui::main_page(c, on(&theme, Pointer::default(), height), &v, MINE)));
+        save(&c, &dir, &format!("flyout-{name}-contrast"));
+    }
     let mut c = flyout(&gfx, ui::TALLEST)?;
     let toggles = ui::Toggles { signal: 1.0, update: Some(0.0), ..Default::default() };
     let page = on(&theme, Pointer { hover: Some(ui::Action::Longer), ..Default::default() }, ui::TALLEST);
