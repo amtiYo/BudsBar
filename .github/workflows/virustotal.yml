@@ -26,6 +26,10 @@ jobs:
         with:
           ref: main
       - if: env.VT_API_KEY != ''
+        # The release is already out: when VirusTotal is slow or down, that must not paint it red.
+        # A run started by hand still tells about it.
+        continue-on-error: ${{ github.event_name != 'workflow_dispatch' }}
+        timeout-minutes: 25
         run: bash .github/virustotal.sh
         env:
           GH_TOKEN: ${{ github.token }}
