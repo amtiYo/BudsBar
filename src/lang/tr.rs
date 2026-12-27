@@ -130,7 +130,6 @@ pub static TEXT: Text = Text {
     on_the_left: "Solda",
     by_the_clock: "Saatin yanında",
     low_sound: "Düşük şarj sesi",
-    volume: "Ses düzeyi",
     autostart: "Windows ile başlat",
     auto_update: "Otomatik güncelle",
     hide_when_away: "Kulaklık yokken gizle",

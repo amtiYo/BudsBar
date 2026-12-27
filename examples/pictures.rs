@@ -1,5 +1,6 @@
 //! Takes the pictures for the README: the real interface drawn into files, no screenshots needed.
 //!   cargo run --release --example pictures
+//!   cargo run --release --example pictures -- <language> <folder>    one more language, for a post somewhere
 
 mod shared;
 
@@ -34,19 +35,24 @@ struct Set {
 }
 
 fn main() -> Result<()> {
-    for tag in ["en", "ru", "uk"] {
+    let mut args = std::env::args().skip(1);
+    let sets = match (args.next(), args.next()) {
+        (Some(tag), Some(folder)) => vec![(tag, folder)],
+        _ => ["en", "ru", "uk"].map(|tag| (tag.into(), format!("docs/images/{tag}"))).into(),
+    };
+    for (tag, folder) in &sets {
         for dark in [true, false] {
             let (field, taskbar, window) =
                 if dark { (0x111317, 0x202020, 0x2B2B2B) } else { (0xDDE1E9, 0xF3F3F3, 0xF7F7F7) };
             let set = Set {
-                gfx: Gfx::new(Lang::find(tag).unwrap())?,
+                gfx: Gfx::new(Lang::find(tag).expect("a language from src/lang"))?,
                 theme: Theme::new(dark, None),
                 field: Color::hex(field, 1.0),
                 taskbar: Color::hex(taskbar, 1.0),
                 window: Color::hex(window, 1.0),
             };
             let path = |name: &str| -> PathBuf {
-                format!("docs/images/{tag}/{name}-{}.png", if dark { "dark" } else { "light" }).into()
+                format!("{folder}/{name}-{}.png", if dark { "dark" } else { "light" }).into()
             };
             set.hero()?.save(&path("hero"))?;
             set.windows()?.save(&path("windows"))?;

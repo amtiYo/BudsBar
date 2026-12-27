@@ -136,7 +136,6 @@ pub static TEXT: Text = Text {
     on_the_left: "Ліворуч",
     by_the_clock: "Біля годинника",
     low_sound: "Звук за низького заряду",
-    volume: "Гучність",
     autostart: "Запускати разом із Windows",
     auto_update: "Оновлювати автоматично",
     hide_when_away: "Ховати без навушників",

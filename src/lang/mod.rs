@@ -265,8 +265,6 @@ texts! {
     on_the_left: Line,
     by_the_clock: Line,
     low_sound: Line,
-    /// Of that sound.
-    volume: Line,
     autostart: Line,
     auto_update: Line,
     hide_when_away: Line,

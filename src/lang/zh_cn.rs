@@ -94,7 +94,6 @@ pub static TEXT: Text = Text {
     on_the_left: "左侧",
     by_the_clock: "时钟旁",
     low_sound: "低电量提示音",
-    volume: "音量",
     autostart: "随 Windows 启动",
     auto_update: "自动更新",
     hide_when_away: "未连接时隐藏",

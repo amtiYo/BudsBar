@@ -11,6 +11,7 @@ cargo test --lib                    # a second or two; tests marked `ignored` ne
 cargo run --example snapshot -- <folder> [en|ru|...]    # every state of the interface as PNG files
 cargo run --example demo -- "Galaxy Buds2 Pro" 82 81 worn   # the real program with fake headphones
 ./build.ps1                         # tests and dist\BudsBar.exe
+bash docs/shoot.sh                  # all pictures and videos again; Git Bash, ffmpeg and Edge
 ```
 
 If cargo says `target tuple in channel name`, the toolchain is not installed yet. `build.ps1` installs it, or do it by hand:
@@ -48,6 +49,7 @@ Visual Studio and the Windows SDK are not needed.
 - **Texts live only in `src/lang`.** A new line goes into every language file: the compiler finds the missing ones, and `every_language_fits` checks that they fit. The tone is formal and neutral: no familiar address ("ты", "du", "tú"), no colloquial words, no jokes. Say in the pull request which translations a machine made.
 - **Keep logic apart from Windows.** What can be tested without a window goes to `view.rs`, `forecast.rs`, `raster.rs` or a source, with a test next to it.
 - **Look at what you changed.** After any change in the interface run `snapshot` and open the pictures: light, dark and high contrast, and a long language such as German.
+- **Pictures and videos show the program as it is now.** Once a change in the interface is ready, run `docs/shoot.sh`, open what it made and commit it together with the change: the video and the pictures in every README, the promo sheets, the social preview. If something new is not seen in the film, propose a scene for `examples/film.rs`. If you can't run it, say so in the pull request.
 - **Don't guess protocols.** A new offset or message needs a source or a recorded frame. Without real headphones write "not tested on a real pair".
 - **No personal data** in tests, logs and issues: no Bluetooth addresses, no serial numbers, no device names with people's names, no paths with a user name.
 - Comments explain why, not what. English, short sentences. No `unwrap` on anything that comes from outside: the program must survive garbage from the radio and a broken settings file.
@@ -57,5 +59,5 @@ Visual Studio and the Windows SDK are not needed.
 ## Before you say it is done
 
 1. `cargo fmt`, `cargo clippy --all-targets` and `cargo test --lib` are clean.
-2. The pictures or the demo show what you meant.
+2. The pictures or the demo show what you meant, and `docs/shoot.sh` has updated the ones in the repository.
 3. You told what you did not check.

@@ -156,6 +156,8 @@ const FOOTER: f32 = 48.0;
 /// Rows of the settings: the middle of the first one and the distance between them.
 const FIRST: f32 = 70.0;
 const STEP: f32 = 38.0;
+/// From a setting to what belongs to it.
+const SUBSTEP: f32 = 31.0;
 
 const fn rows(count: usize) -> f32 {
     FIRST + STEP * (count - 1) as f32 + 28.0
@@ -176,7 +178,7 @@ pub fn main_height(v: &View) -> f32 {
 }
 
 pub const fn settings_height(updates: bool) -> f32 {
-    rows(if updates { 7 } else { 6 }) + FOOTER
+    rows(if updates { 6 } else { 5 }) + SUBSTEP + FOOTER
 }
 
 const TITLE: Font = Font::display(26.0);
@@ -432,7 +434,7 @@ impl<'a> Page<'a> {
 }
 
 /// Where the slider of the volume begins, the radius of its thumb and how far the thumb goes.
-const SLIDER: f32 = RIGHT - 126.0;
+const SLIDER: f32 = MARGIN + 34.0;
 const THUMB: f32 = 9.0;
 const SLIDER_WAY: f32 = RIGHT - SLIDER - 2.0 * THUMB;
 
@@ -680,15 +682,16 @@ pub fn settings_page(c: &mut Canvas, sheet: Sheet, s: &Settings, on: Toggles, no
     p.label(lang.low_sound, y);
     p.toggle(y, on.signal, Action::Signal);
 
-    // The row stays when the signal is off: otherwise the ones below would jump.
-    y += STEP;
+    // The volume belongs to the signal: it has no name of its own, stands closer and goes dim together with it.
+    // It doesn't go away: the window stands on the taskbar, and the switch would move from under the mouse.
+    y += SUBSTEP;
     let opacity = p.c.opacity;
     p.c.opacity = opacity * (0.4 + 0.6 * on.signal);
-    p.label(lang.volume, y);
+    let speaker = (MARGIN + 8.0, y);
     if s.signal {
-        p.icon_button(glyph::VOLUME, (SLIDER - 22.0, y), Action::PlaySignal);
+        p.icon_button(glyph::VOLUME, speaker, Action::PlaySignal);
     } else {
-        p.c.text(glyph::VOLUME, GLYPH, SLIDER - 22.0, y, Align::Center, t.text);
+        p.c.text(glyph::VOLUME, GLYPH, speaker.0, speaker.1, Align::Center, t.text);
     }
     p.slider(y, s.volume, s.signal);
     p.c.opacity = opacity;
@@ -897,7 +900,6 @@ mod tests {
             check(lang.widget, header, whole - 34.0);
             check(lang.warn_at, BODY, whole - 140.0);
             check(&fill(lang.minutes, [("m", "180")]), BODY, 62.0);
-            check(lang.volume, BODY, SLIDER - 40.0 - MARGIN - 8.0);
             [lang.low_sound, lang.autostart, lang.auto_update, lang.hide_when_away]
                 .iter()
                 .for_each(|text| check(text, BODY, whole - 52.0));

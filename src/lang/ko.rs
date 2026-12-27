@@ -106,7 +106,6 @@ pub static TEXT: Text = Text {
     on_the_left: "왼쪽",
     by_the_clock: "시계 옆",
     low_sound: "배터리 부족 알림음",
-    volume: "음량",
     autostart: "Windows 시작 시 실행",
     auto_update: "자동 업데이트",
     hide_when_away: "헤드폰이 없으면 숨기기",
