@@ -5,6 +5,7 @@ Versions follow [Semantic Versioning](https://semver.org). What users will notic
 ## Unreleased
 
 - When the widget of TwinkleBar stands on the same side of the taskbar, the widget settings have arrows that swap the two.
+- Gray stripes no longer appear in the window when it has opened by itself and is clicked.
 
 ## 0.6.2 - 2026-12-27
 

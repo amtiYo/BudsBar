@@ -1287,8 +1287,11 @@ unsafe extern "system" fn flyout_proc(window: HWND, msg: u32, wparam: WPARAM, lp
         // Only the compositor needs the frame: it takes no space and can't be dragged.
         WM_NCCALCSIZE => return LRESULT(0),
         WM_NCHITTEST => return LRESULT(HTCLIENT as isize),
+        // The old frame would be drawn into the window and shine through: a stripe for every step it grows.
+        WM_NCPAINT => return LRESULT(0),
         // Windows turns the blur off for inactive windows, and the signal opens this one without focus.
-        WM_NCACTIVATE => return unsafe { DefWindowProcW(window, msg, WPARAM(1), lparam) },
+        // -1 is there for the same frame.
+        WM_NCACTIVATE => return unsafe { DefWindowProcW(window, msg, WPARAM(1), LPARAM(-1)) },
         WM_ACTIVATE => {
             if wparam.0 as u32 & 0xFFFF == WA_INACTIVE {
                 with(App::close_flyout);
