@@ -10,7 +10,7 @@ use shared::save;
 use windows::core::Result;
 
 fn main() -> Result<()> {
-    let gfx = Gfx::new(budsbar::lang::Lang::ENGLISH)?;
+    let gfx = Gfx::new("en")?;
     save(&badge(&gfx, 256)?, "assets", "logo");
     let mut images = Vec::new();
     for size in [16, 20, 24, 32, 40, 48, 64] {

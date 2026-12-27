@@ -3,9 +3,25 @@
 version = 4
 
 [[package]]
+name = "barkit"
+version = "0.1.0"
+source = "git+https://github.com/megatocha/barkit#627c94a09fb750f1c3c799e4c44fc93c7d53762e"
+dependencies = [
+ "windows",
+ "windows-core",
+]
+
+[[package]]
+name = "barkit-res"
+version = "0.1.0"
+source = "git+https://github.com/megatocha/barkit#627c94a09fb750f1c3c799e4c44fc93c7d53762e"
+
+[[package]]
 name = "budsbar"
 version = "0.6.1"
 dependencies = [
+ "barkit",
+ "barkit-res",
  "windows",
  "windows-core",
 ]

@@ -17,6 +17,7 @@ mod tr;
 mod uk;
 mod zh_cn;
 
+use crate::gfx::{Canvas, Gfx};
 use crate::settings::Activity;
 use std::ops::Deref;
 
@@ -64,6 +65,23 @@ impl Lang {
     /// The first language from the Windows list that BudsBar speaks.
     pub fn system() -> Self {
         crate::shell::languages().iter().find_map(|tag| Self::find(tag)).unwrap_or(Self::ENGLISH)
+    }
+}
+
+/// What is drawn on knows only the tag of its language.
+pub trait Speaks {
+    fn lang(&self) -> Lang;
+}
+
+impl Speaks for Gfx {
+    fn lang(&self) -> Lang {
+        Lang::all().find(|l| l.tag == self.tag).unwrap_or(Lang::ENGLISH)
+    }
+}
+
+impl Speaks for Canvas {
+    fn lang(&self) -> Lang {
+        self.gfx().lang()
     }
 }
 

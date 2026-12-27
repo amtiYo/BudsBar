@@ -29,7 +29,6 @@ Visual Studio and the Windows SDK are not needed.
 | `src/app.rs` | Windows, the message loop, input, when to draw |
 | `src/view.rs` | Turns the state into what is shown: texts, colors, the bar. No Windows API |
 | `src/ui.rs` | Lays out and draws the widget and the pages |
-| `src/gfx.rs`, `src/raster.rs` | Canvas, text through DirectWrite, shapes row by row |
 | `src/icons.rs` | Shapes of the headphones and the case |
 | `src/forecast.rs` | Learns the drain and tells the time left. No Windows API |
 | `src/refill.rs` | Learns how fast they charge and tells the charge in the closed case. No Windows API |
@@ -40,14 +39,15 @@ Visual Studio and the Windows SDK are not needed.
 | `src/lang/` | Texts, one file per language |
 | `src/settings.rs` | `%APPDATA%\BudsBar\BudsBar.ini` |
 | `src/update.rs` | Updates from GitHub Releases |
-| `src/shell.rs`, `src/neighbors.rs` | The taskbar and the room left on it |
+| `src/radio.rs` | Tells when the Bluetooth adapter has news |
+| [barkit](https://github.com/megatocha/barkit) | A library shared with TwinkleBar, in a repository of its own: the canvas, the themes, the animations, the taskbar and the room left on it, the start with Windows |
 
 ## Rules
 
 - **Stay light.** The exe is under 1 MB, the process takes about 4 MB of its own memory and no processor time while nothing changes. No new dependencies, no timers that poll, no redrawing of what hasn't changed. If a change adds memory or size, write how much in the pull request.
 - **Never send anything to the headphones** and never add network requests. The only ones are in `update.rs`, and [PRIVACY.md](PRIVACY.md) promises that.
 - **Texts live only in `src/lang`.** A new line goes into every language file: the compiler finds the missing ones, and `every_language_fits` checks that they fit. The tone is formal and neutral: no familiar address ("ты", "du", "tú"), no colloquial words, no jokes. Say in the pull request which translations a machine made.
-- **Keep logic apart from Windows.** What can be tested without a window goes to `view.rs`, `forecast.rs`, `raster.rs` or a source, with a test next to it.
+- **Keep logic apart from Windows.** What can be tested without a window goes to `view.rs`, `forecast.rs` or a source, with a test next to it.
 - **Look at what you changed.** After any change in the interface run `snapshot` and open the pictures: light, dark and high contrast, and a long language such as German.
 - **Pictures and videos show the program as it is now.** Once a change in the interface is ready, run `docs/shoot.sh`, open what it made and commit it together with the change: the video and the pictures in every README, the promo sheets, the social preview. If something new is not seen in the film, propose a scene for `examples/film.rs`. If you can't run it, say so in the pull request.
 - **Don't guess protocols.** A new offset or message needs a source or a recorded frame. Without real headphones write "not tested on a real pair".
