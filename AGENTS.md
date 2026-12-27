@@ -40,7 +40,7 @@ Visual Studio and the Windows SDK are not needed.
 | `src/settings.rs` | `%APPDATA%\BudsBar\BudsBar.ini` |
 | `src/update.rs` | Updates from GitHub Releases |
 | `src/radio.rs` | Tells when the Bluetooth adapter has news |
-| `../barkit` | A library shared with TwinkleBar: the canvas, the themes, the animations, the taskbar and the room left on it, the start with Windows |
+| [barkit](https://github.com/megatocha/barkit) | A library shared with TwinkleBar, in a repository of its own: the canvas, the themes, the animations, the taskbar and the room left on it, the start with Windows |
 
 ## Rules
 
