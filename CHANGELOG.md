@@ -4,10 +4,13 @@ Versions follow [Semantic Versioning](https://semver.org). What users will notic
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-28
+
 - When the widget of TwinkleBar stands on the same side of the taskbar, the widget settings have arrows that swap the two.
 - A new charge or state no longer jumps into place: the fill and the color of the headphones move to it, the texts fade, the widget grows and shrinks smoothly.
 - Buttons light up and fade smoothly and give way when pressed, the mark of a chosen setting slides to the new one, and the numbers of the chart change softly.
 - Gray stripes no longer appear in the window when it has opened by itself and is clicked.
+- The transitions between states have been checked with simulated headphones, not yet on a real pair.
 
 ## 0.6.2 - 2026-12-27
 
