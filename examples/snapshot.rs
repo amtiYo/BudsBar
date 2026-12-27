@@ -20,7 +20,7 @@ use shared::save;
 fn main() -> windows::core::Result<()> {
     let dir = std::env::args().nth(1).unwrap_or(".".into());
     let lang = std::env::args().nth(2).map_or(Lang::ENGLISH, |tag| Lang::find(&tag).expect("a language from src/lang"));
-    let gfx = Gfx::new(lang)?;
+    let gfx = Gfx::new(lang.tag)?;
     let worn = |percent| Unit { percent, placement: Placement::Worn, charging: false };
     let in_case = |percent| Unit { percent, placement: Placement::InCase, charging: true };
     let out = |percent| Unit { percent, placement: Placement::Out, charging: false };

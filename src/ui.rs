@@ -3,12 +3,31 @@
 use crate::forecast::BANDS;
 use crate::gfx::{Align, Canvas, Color, Font, Gfx, Rect};
 use crate::icons::{self, Fill};
-use crate::lang::{Lang, fill};
+use crate::lang::{Lang, Speaks, fill};
 use crate::models::Form;
 use crate::settings::{Activity, Percents, QUIETEST, SecondLine, Settings, audible};
 use crate::theme::Theme;
 use crate::update;
 use crate::view::{Gauge, Kind, Level, Part, Usage, View};
+
+/// The color of the charge. `calm` is used while everything is fine.
+fn level_color(t: &Theme, level: Level, calm: Color) -> Color {
+    match level {
+        Level::Good | Level::Resting => calm,
+        Level::Away => t.muted,
+        Level::Charging => t.good,
+        Level::LastMatch => t.caution,
+        Level::Low => t.critical,
+    }
+}
+
+fn level_fill(t: &Theme, level: Level, calm: Color) -> Color {
+    match level {
+        Level::LastMatch => t.caution_fill,
+        Level::Charging => t.good_fill,
+        _ => level_color(t, level, calm),
+    }
+}
 
 /// The whole picture of the headphones: a pair or over-ear ones.
 fn headset(c: &mut Canvas, v: &View, t: &Theme, color: Color, at: (f32, f32), k: f32) {
@@ -62,7 +81,7 @@ fn lines(gfx: &Gfx, v: &View, bar: Bar, fit: Fit) -> (Option<String>, Option<Str
         // The only line takes the place of the percentage.
         return (v.second.clone().filter(|s| fits(s, PERCENT)), None);
     };
-    let first = Some(first.clone()).filter(|s| fits(s, PERCENT)).or(v.percent.map(|p| gfx.lang.percent(p)));
+    let first = Some(first.clone()).filter(|s| fits(s, PERCENT)).or(v.percent.map(|p| gfx.lang().percent(p)));
     (first, v.second.clone().filter(|s| fit == Fit::Full && fits(s, SECOND)))
 }
 
@@ -76,7 +95,7 @@ pub fn widget_length(gfx: &Gfx, v: &View, bar: Bar, fit: Fit) -> f32 {
     let icon = 2.0 * PAD + icon_size(v.form).0;
     let Some(percent) = percent else { return icon };
     // Room for two wide digits, so that the widget doesn't twitch on every percent.
-    let first = gfx.width(&percent, PERCENT).max(gfx.width(&gfx.lang.percent(88), PERCENT));
+    let first = gfx.width(&percent, PERCENT).max(gfx.width(&gfx.lang().percent(88), PERCENT));
     let second = second.map_or(0.0, |s| gfx.width(&s, SECOND));
     let text = match bar.thickness >= TWO_LINES {
         true => first.max(second),
@@ -108,9 +127,9 @@ pub fn widget(c: &mut Canvas, v: &View, t: &Theme, bar: Bar, fit: Fit, press: Pr
     c.fill(button, 4.0, if press.down { t.pressed } else { t.hover }.fade(press.hover));
     c.stroke(button, 4.0, 1.0, t.line.fade(press.hover * 0.8));
 
-    let fill = t.level_fill(v.level, t.text);
+    let fill = level_fill(t, v.level, t.text);
     let calm = matches!(v.level, Level::Good | Level::Charging | Level::Resting);
-    let quiet = if calm { t.muted } else { t.level(v.level, t.text) };
+    let quiet = if calm { t.muted } else { level_color(t, v.level, t.text) };
 
     let (icon, k) = (icon_size(v.form), icon_scale(v.form));
     if bar.vertical {
@@ -474,14 +493,14 @@ pub fn main_page(c: &mut Canvas, sheet: Sheet, v: &View, name: &str) -> Vec<Hit>
     p.c.text(&v.title, title, MARGIN, 53.0, Align::Left, t.text);
     p.c.text(&v.detail, detail, MARGIN, 83.0, Align::Left, t.muted);
     // Not the accent color: for some it is orange or red and would look like a warning.
-    let color = t.level_fill(v.level, t.good_fill);
+    let color = level_fill(t, v.level, t.good_fill);
     gauge(p.c, t, Rect::new(MARGIN, 107.0, RIGHT - MARGIN, 8.0), pieces, color);
 
     let column = (RIGHT - MARGIN) / v.parts.len().max(1) as f32;
     for (i, part) in v.parts.iter().enumerate() {
         // An earbud that is out is gray, as on the taskbar. Unless both are out with a low charge: then the color calls to charge.
         let color =
-            if part.idle && (v.worn || v.level == Level::Resting) { t.faint } else { t.level_fill(v.level, t.text) };
+            if part.idle && (v.worn || v.level == Level::Resting) { t.faint } else { level_fill(t, v.level, t.text) };
         item(p.c, t, v.form, part, color, MARGIN + column * (i as f32 + 0.5));
     }
     p.hits
@@ -808,7 +827,7 @@ mod tests {
     /// Room for a text next to what stands in the same row.
     #[test]
     fn every_language_fits() {
-        let mut gfx = Gfx::new(Lang::ENGLISH).unwrap();
+        let mut gfx = Gfx::new(Lang::ENGLISH.tag).unwrap();
         // Without the Windows 11 fonts the widths mean nothing: the test server runs Windows Server.
         if !gfx.has_font(BODY) {
             return;
@@ -816,7 +835,7 @@ mod tests {
         let whole = RIGHT - MARGIN;
         let mut wide = Vec::new();
         for lang in Lang::all() {
-            gfx.lang = lang;
+            gfx.tag = lang.tag;
             let mut check = |text: &str, font: Font, room: f32| {
                 let width = gfx.width(text, font);
                 if width > room {

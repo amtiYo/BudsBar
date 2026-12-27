@@ -6,7 +6,7 @@ mod shared;
 
 use budsbar::forecast::Forecast;
 use budsbar::gfx::{Canvas, Color, Gfx, Rect};
-use budsbar::lang::Lang;
+use budsbar::lang::{Lang, Speaks};
 use budsbar::models::recognize;
 use budsbar::settings::{Activity, Percents, Settings, parse_curve};
 use budsbar::status::{Placement, Status, Unit};
@@ -45,7 +45,7 @@ fn main() -> Result<()> {
             let (field, taskbar, window) =
                 if dark { (0x111317, 0x202020, 0x2B2B2B) } else { (0xDDE1E9, 0xF3F3F3, 0xF7F7F7) };
             let set = Set {
-                gfx: Gfx::new(Lang::find(tag).expect("a language from src/lang"))?,
+                gfx: Gfx::new(Lang::find(tag).expect("a language from src/lang").tag)?,
                 theme: Theme::new(dark, None),
                 field: Color::hex(field, 1.0),
                 taskbar: Color::hex(taskbar, 1.0),
@@ -72,7 +72,7 @@ impl Set {
         let model = recognize(name, 0, None).unwrap();
         let forecast = Forecast::new(model.hours, [LEFT, RIGHT, ""].map(parse_curve));
         view::build(&view::Input {
-            lang: self.gfx.lang,
+            lang: self.gfx.lang(),
             looks: Looks { form: model.form, case: model.case },
             waiting: Waiting::Away,
             status: Some(&status),

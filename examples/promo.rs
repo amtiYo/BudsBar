@@ -28,7 +28,7 @@ const CLOCK: f32 = 21.0 * 60.0 + 40.0;
 fn main() -> windows::core::Result<()> {
     let dir = std::env::args().nth(1).unwrap_or(".".into());
     let lang = std::env::args().nth(2).map_or(Lang::ENGLISH, |tag| Lang::find(&tag).expect("a language from src/lang"));
-    let gfx = Gfx::new(lang)?;
+    let gfx = Gfx::new(lang.tag)?;
     let unit = |percent, placement| Unit { percent, placement, charging: placement == Placement::InCase };
     let pair = |l, r, placement| Status::pair(unit(l, placement), unit(r, placement), None);
     // A battery about three years old: holds evenly and falls off a cliff at the end.

@@ -5,19 +5,21 @@ use crate::anim::{self, Tween};
 use crate::forecast::{Countdown, Forecast};
 use crate::gfx::{Canvas, Color, Gfx};
 use crate::history::History;
-use crate::lang::Lang;
+use crate::lang::{Lang, Speaks};
 use crate::link::{self, Event, Headset, Notify, Source};
 use crate::models::{CaseShape, Form};
 use crate::neighbors::{self, Button, Neighbors};
+use crate::radio::{self, RadioEvent, RadioWatch};
 use crate::report;
 use crate::settings::{SecondLine, Seen, Store};
-use crate::shell::{self, RadioEvent, RadioWatch, Taskbar};
+use crate::shell::{self, Taskbar};
+use crate::sound;
+use crate::startup::Startup;
 use crate::status::Status;
 use crate::theme::Theme;
 use crate::ui::{self, Action, Bar, Fit, Hit, Pointer, Press};
 use crate::update::{self, News, Updater};
 use crate::view::{self, Alarm, Level, Looks, View, Waiting};
-use crate::{sound, startup};
 use std::cell::RefCell;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -39,6 +41,11 @@ const WM_LINK: u32 = WM_APP + 2;
 const WM_LAYOUT: u32 = WM_APP + 3;
 const WM_NEIGHBORS: u32 = WM_APP + 4;
 const WM_UPDATE: u32 = WM_APP + 5;
+
+/// The name in the registry, and of the task in `store/AppxManifest.xml`.
+const STARTUP: Startup = Startup(w!("BudsBar"));
+/// The place among the widgets of the family. The smallest number stands where it wants, the others go around it.
+const RANK: usize = 10;
 
 const TIMER_FORECAST: usize = 1;
 const TIMER_AUTOCLOSE: usize = 2;
@@ -142,6 +149,8 @@ struct App {
     fit: Fit,
     /// The middle of the widget along the taskbar: the window opens above it.
     widget_center: i32,
+    /// Where it starts and ends, None while it is hidden.
+    widget_place: Option<(i32, i32)>,
     widget_canvas: Option<Canvas>,
     widget_hover: Tween,
     widget_pressed: bool,
@@ -264,10 +273,10 @@ pub fn run(
         // Tells about windows being opened and closed: that changes the number of taskbar buttons.
         let _ = RegisterShellHookWindow(hub);
 
-        shell::watch_adapters(hub);
+        radio::watch_adapters(hub);
         anim::ENABLED.store(shell::animations_enabled(), Ordering::Relaxed);
 
-        startup::repair();
+        STARTUP.repair();
         let lang = store.settings.lang();
         // The chart can be opened without headphones too: it tells about the last ones.
         let history = History::beside(store.path());
@@ -289,11 +298,11 @@ pub fn run(
             tell: shell::time_of_day,
         });
         let on = |v: bool| Tween::at(v as u8 as f32);
-        let autostart = startup::enabled();
+        let autostart = STARTUP.enabled();
         let auto = store.settings.auto_update;
         let updater = updates.and_then(|fetch| Updater::start(fetch, auto, move || post(WM_UPDATE)));
         let mut app = App {
-            gfx: Gfx::new(lang)?,
+            gfx: Gfx::new(lang.tag)?,
             theme: Theme::current(),
             hub,
             taskbar_created: RegisterWindowMessageW(w!("TaskbarCreated")),
@@ -324,6 +333,7 @@ pub fn run(
             widget: None,
             fit: Fit::Full,
             widget_center: 0,
+            widget_place: None,
             widget_canvas: None,
             widget_hover: Tween::at(0.0),
             widget_pressed: false,
@@ -490,7 +500,7 @@ impl App {
         let wear = memory.map(|m| m.wear.clone());
         let refilled = memory.and_then(|m| m.refill.estimate(m.case, now));
         view::build(&view::Input {
-            lang: self.gfx.lang,
+            lang: self.gfx.lang(),
             looks: looks(self.headset.as_ref(), &self.store),
             waiting: self.waiting,
             status: self.status.as_ref(),
@@ -555,6 +565,9 @@ impl App {
                 None,
             )
             .ok();
+            if let Some(widget) = self.widget {
+                neighbors::set_rank(widget, RANK);
+            }
             // Learn that the clock area has moved without polling it.
             let mut process = 0;
             let thread = GetWindowThreadProcessId(bar.tray, Some(&mut process));
@@ -588,13 +601,13 @@ impl App {
     fn ask_neighbors(&self) {
         let _ = unsafe { KillTimer(Some(self.hub), TIMER_NEIGHBORS) };
         if let Some(bar) = self.taskbar {
-            let origin = if bar.vertical() { bar.rect.top } else { bar.rect.left };
-            self.neighbors.ask(bar.window, origin, bar.vertical());
+            self.neighbors.ask(&bar);
         }
     }
 
     fn neighbors_changed(&mut self) {
-        if let Some(buttons) = self.neighbors.latest().filter(|b| *b != self.buttons) {
+        let answer = self.neighbors.answers().last();
+        if let Some(buttons) = answer.map(|a| a.buttons).filter(|b| *b != self.buttons) {
             self.buttons = buttons;
             self.layout_widget();
         }
@@ -620,7 +633,7 @@ impl App {
             let _ = unsafe { ShowWindow(widget, SW_HIDE) };
             // There is no widget, but the window still has to open next to the clock.
             self.widget_center = bar.tray_at;
-            return;
+            return self.take_place(&bar, None);
         }
         if std::mem::take(&mut self.buttons_stale) {
             self.ask_neighbors();
@@ -645,16 +658,24 @@ impl App {
         }
         let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
         let _ = unsafe { SetWindowPos(widget, Some(HWND_TOP), x, y, width, height, flags) };
+        self.take_place(&bar, Some((end - length, end)));
         self.paint_widget();
 
         let title = match self.view.percent {
             Some(p) => {
-                let lang = self.gfx.lang;
+                let lang = self.gfx.lang();
                 format!("{}: {}. {}. {}", lang.headphones, lang.percent(p), self.view.title, self.view.detail)
             }
             None => format!("{}. {}", self.view.title, self.view.detail),
         };
         let _ = unsafe { SetWindowTextW(widget, &HSTRING::from(title)) };
+    }
+
+    /// Widgets of other programs that go around this one have to know that it has moved.
+    fn take_place(&mut self, bar: &Taskbar, place: Option<(i32, i32)>) {
+        if std::mem::replace(&mut self.widget_place, place) != place {
+            neighbors::tell_guests(bar);
+        }
     }
 
     fn paint_widget(&mut self) {
@@ -694,7 +715,7 @@ impl App {
     fn show_flyout(&mut self, page: Page, activate: bool) {
         let Some(bar) = Taskbar::find() else { return };
         self.taskbar = Some(bar);
-        self.autostart = startup::enabled();
+        self.autostart = STARTUP.enabled();
         self.toggles[1] = Tween::at(self.autostart as u8 as f32);
         (self.page, self.turn) = (page, Tween::at(1.0));
         self.pointer = Pointer::default();
@@ -881,8 +902,8 @@ impl App {
                 return;
             }
             Action::Autostart => {
-                startup::set(!self.autostart);
-                self.autostart = startup::enabled();
+                STARTUP.set(!self.autostart);
+                self.autostart = STARTUP.enabled();
             }
             Action::List(open) => return self.show_list(open),
             Action::Activity(activity) => {
@@ -940,7 +961,7 @@ impl App {
                 (_, Fit::Percent) => "percentage only",
                 (_, Fit::Icon) => "icon only",
             },
-            language: self.gfx.lang.tag,
+            language: self.gfx.tag,
             crash: report::last_crash(),
         })
     }
@@ -1053,8 +1074,8 @@ impl App {
 
     /// Every text on the screen is rebuilt by the `refresh` that follows.
     fn speak(&mut self, lang: Lang) {
-        if self.gfx.lang != lang {
-            self.gfx.lang = lang;
+        if self.gfx.lang() != lang {
+            self.gfx.tag = lang.tag;
             self.widget_canvas = None;
             if let Some(canvas) = &self.flyout_canvas {
                 self.flyout_canvas = Canvas::new(&self.gfx, canvas.width, canvas.height, canvas.scale).ok();
@@ -1067,7 +1088,7 @@ impl App {
         self.theme = Theme::current();
         self.style_flyout();
         let lang = self.store.settings.lang();
-        if self.gfx.lang != lang {
+        if self.gfx.lang() != lang {
             self.speak(lang);
             self.refresh();
         }
@@ -1121,7 +1142,7 @@ unsafe extern "system" fn hub_proc(window: HWND, msg: u32, wparam: WPARAM, lpara
             app.paint_flyout();
         }
         WM_SETTINGCHANGE | WM_DWMCOLORIZATIONCOLORCHANGED => app.theme_changed(),
-        WM_DEVICECHANGE => match shell::radio_event(wparam, lparam) {
+        WM_DEVICECHANGE => match radio::radio_event(wparam, lparam) {
             Some(RadioEvent::Link) => drop(app.wake.send(())),
             Some(RadioEvent::AdapterAdded) => {
                 app.radio = RadioWatch::new(window);

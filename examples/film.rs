@@ -7,7 +7,7 @@ mod shared;
 
 use budsbar::forecast::Forecast;
 use budsbar::gfx::{Canvas, Color, Gfx, Rect};
-use budsbar::lang::Lang;
+use budsbar::lang::{Lang, Speaks};
 use budsbar::models::recognize;
 use budsbar::refill::Refilled;
 use budsbar::settings::{Activity, Percents, Settings, parse_curve};
@@ -152,7 +152,7 @@ impl<W: Write> Film<W> {
             out,
             scale,
             round,
-            gfx: Gfx::new(lang)?,
+            gfx: Gfx::new(lang.tag)?,
             home: lang,
             now: 0.0,
             name: MINE,
@@ -391,7 +391,7 @@ impl<W: Write> Film<W> {
             Action::Percents(percents) => self.settings.percents = percents,
             Action::Language(lang) => {
                 self.settings.language = lang;
-                self.gfx.lang = lang.unwrap_or(self.home);
+                self.gfx.tag = lang.unwrap_or(self.home).tag;
             }
             _ => {}
         }
@@ -438,7 +438,7 @@ impl<W: Write> Film<W> {
     fn refresh(&mut self) {
         let model = recognize(self.name, 0, None).unwrap();
         self.view = view::build(&view::Input {
-            lang: self.gfx.lang,
+            lang: self.gfx.lang(),
             looks: Looks { form: model.form, case: model.case },
             waiting: Waiting::Away,
             status: self.status.as_ref(),
