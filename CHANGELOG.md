@@ -4,9 +4,12 @@ Versions follow [Semantic Versioning](https://semver.org). What users will notic
 
 ## Unreleased
 
+## 0.6.2 - 2026-12-27
+
 - In the closed case each earbud has its own estimated charge: its icon is filled to its own level, and the window shows both numbers in the title. The icons are green while they charge there.
 - While the headphones charge, the widget shows their charge instead of the word "charging". If it is set to hide the charge, it shows the time until both are full.
 - The charge in the closed case no longer goes missing when an earbud says that it is not charging right before the lid closes.
+- The new look of the closed case has been checked on pictures, not yet on a real pair.
 
 ## 0.6.1 - 2026-12-27
 
