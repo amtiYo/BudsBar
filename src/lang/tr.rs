@@ -127,6 +127,7 @@ pub static TEXT: Text = Text {
     position: "Konum",
     on_the_left: "Solda",
     by_the_clock: "Saatin yanında",
+    order: "Widget sırası",
     low_sound: "Düşük şarj sesi",
     autostart: "Windows ile başlat",
     auto_update: "Otomatik güncelle",

@@ -8,10 +8,10 @@ use crate::history::History;
 use crate::lang::{Lang, Speaks};
 use crate::link::{self, Event, Headset, Notify, Source};
 use crate::models::{CaseShape, Form};
-use crate::neighbors::{self, Button, Neighbors};
+use crate::neighbors::{self, Button, Guest, Moves, Neighbors, Rank, Watch};
 use crate::radio::{self, RadioEvent, RadioWatch};
 use crate::report;
-use crate::settings::{SecondLine, Seen, Store};
+use crate::settings::{SecondLine, Seen, Settings, Store};
 use crate::shell::{self, Taskbar};
 use crate::sound;
 use crate::startup::Startup;
@@ -44,8 +44,6 @@ const WM_UPDATE: u32 = WM_APP + 5;
 
 /// The name in the registry, and of the task in `store/AppxManifest.xml`.
 const STARTUP: Startup = Startup(w!("BudsBar"));
-/// The place among the widgets of the family. The smallest number stands where it wants, the others go around it.
-const RANK: usize = 10;
 
 const TIMER_FORECAST: usize = 1;
 const TIMER_AUTOCLOSE: usize = 2;
@@ -140,7 +138,10 @@ struct App {
     restart: bool,
 
     taskbar: Option<Taskbar>,
-    hook: Option<HWINEVENTHOOK>,
+    /// Learns that the clock or the widgets of other programs have moved.
+    watch: Option<Watch>,
+    /// Widgets of other programs on the taskbar.
+    guests: Vec<Guest>,
     neighbors: Neighbors,
     buttons: Vec<Button>,
     /// The taskbar has changed since then, but there was nobody to place.
@@ -326,7 +327,8 @@ pub fn run(
             news: None,
             restart: false,
             taskbar: None,
-            hook: None,
+            watch: None,
+            guests: Vec::new(),
             neighbors,
             buttons: Vec::new(),
             buttons_stale: false,
@@ -566,22 +568,10 @@ impl App {
             )
             .ok();
             if let Some(widget) = self.widget {
-                neighbors::set_rank(widget, RANK);
+                neighbors::set_rank(widget, self.rank());
             }
-            // Learn that the clock area has moved without polling it.
-            let mut process = 0;
-            let thread = GetWindowThreadProcessId(bar.tray, Some(&mut process));
-            let hook = SetWinEventHook(
-                EVENT_OBJECT_LOCATIONCHANGE,
-                EVENT_OBJECT_LOCATIONCHANGE,
-                None,
-                Some(on_shell_moved),
-                process,
-                thread,
-                WINEVENT_OUTOFCONTEXT,
-            );
-            self.hook = (!hook.is_invalid()).then_some(hook);
         }
+        self.meet_guests(&bar);
         self.ask_neighbors();
     }
 
@@ -605,6 +595,57 @@ impl App {
         }
     }
 
+    fn rank(&self) -> Rank {
+        let Settings { order, corner, .. } = self.store.settings;
+        Rank { order, corner }
+    }
+
+    /// Tells the widgets of other programs where this one stands in the row.
+    fn tell_rank(&self) {
+        if let (Some(widget), Some(bar)) = (self.widget, self.taskbar) {
+            neighbors::set_rank(widget, self.rank());
+            neighbors::tell_guests(&bar);
+        }
+    }
+
+    /// Another program could have changed places with this one. Returns whether it has.
+    fn take_rank(&mut self) -> bool {
+        let order = self.store.settings.order;
+        let Some(rank) = self.widget.and_then(neighbors::rank).filter(|r| r.order != order) else { return false };
+        self.store.settings.order = rank.order;
+        self.store.save();
+        self.tell_rank();
+        true
+    }
+
+    /// Finds the widgets of other programs and learns when they move, without polling. Returns whether anything is new.
+    fn meet_guests(&mut self, bar: &Taskbar) -> bool {
+        let guests = neighbors::guests(bar);
+        let windows = |guests: &[Guest]| guests.iter().map(|g| g.window).collect::<Vec<_>>();
+        if self.watch.is_none() || windows(&guests) != windows(&self.guests) {
+            // The old one goes first: two of them would tell everything twice.
+            self.watch = None;
+            self.watch = Some(Watch::new(bar, &guests, Some(on_shell_moved)));
+        }
+        let new = guests != self.guests;
+        self.guests = guests;
+        new
+    }
+
+    /// Whom the widget can change places with.
+    fn moves(&self) -> Option<Moves> {
+        neighbors::moves(&self.taskbar?, self.widget?, &self.guests)
+    }
+
+    /// Changes places with the widget of another program.
+    fn change_places(&mut self, right: bool) {
+        let Some(widget) = self.widget else { return };
+        if let Some(with) = neighbors::sides(widget, &self.guests)[right as usize] {
+            neighbors::swap(widget, &with);
+            self.moved();
+        }
+    }
+
     fn neighbors_changed(&mut self) {
         let answer = self.neighbors.answers().last();
         if let Some(buttons) = answer.map(|a| a.buttons).filter(|b| *b != self.buttons) {
@@ -614,10 +655,8 @@ impl App {
     }
 
     fn detach(&mut self) {
+        self.watch = None;
         unsafe {
-            if let Some(hook) = self.hook.take() {
-                let _ = UnhookWinEvent(hook);
-            }
             if let Some(widget) = self.widget.take().filter(|w| IsWindow(Some(*w)).as_bool()) {
                 let _ = DestroyWindow(widget);
             }
@@ -641,10 +680,15 @@ impl App {
         let look = look(&bar);
         const FITS: [Fit; 3] = [Fit::Full, Fit::Percent, Fit::Icon];
         let lengths = FITS.map(|fit| (ui::widget_length(&self.gfx, &self.view, look, fit) * bar.scale).ceil() as i32);
-        let margin = (4.0 * bar.scale) as i32;
+        let (margin, spare) = ((4.0 * bar.scale) as i32, (44.0 * bar.scale) as i32);
+        self.meet_guests(&bar);
+        // Only those who can step aside in their turn: others may cover the whole taskbar with an invisible window.
+        let earlier = |g: &&Guest| g.rank.is_some() && g.earlier(self.store.settings.order, widget);
+        let earlier: Vec<_> = self.guests.iter().filter(earlier).copied().collect();
+        let all = neighbors::among(&self.buttons, &earlier, spare);
         let (fit, end) = match self.store.settings.corner {
-            true => neighbors::far_slot(&self.buttons, bar.tray_at, &lengths, margin, (44.0 * bar.scale) as i32),
-            false => neighbors::slot(&self.buttons, bar.tray_at, &lengths, margin),
+            true => neighbors::far_slot(&all, bar.tray_at, &lengths, margin, spare),
+            false => neighbors::slot(&all, bar.tray_at, &lengths, margin),
         };
         self.fit = FITS[fit];
         let (length, thickness) = (lengths[fit], bar.thickness());
@@ -692,9 +736,17 @@ impl App {
     }
 
     fn moved(&mut self) {
-        if Taskbar::find() != self.taskbar {
+        let ranked = self.take_rank();
+        let Some(bar) = Taskbar::find() else { return };
+        if self.taskbar != Some(bar) {
+            // The clock may belong to another thread now.
+            self.watch = None;
             self.layout_widget();
             self.ask_neighbors_soon();
+        } else if self.meet_guests(&bar) || ranked {
+            self.layout_widget();
+            // The arrows may be of no use now, or the other way round.
+            self.paint_flyout();
         }
     }
 
@@ -772,7 +824,7 @@ impl App {
             Page::Main => ui::main_height(&self.view),
             Page::Usage => self.view.usage.as_ref().map_or_else(|| ui::main_height(&self.view), ui::usage_height),
             Page::Settings => ui::settings_height(self.updater.is_some()),
-            Page::Widget => ui::WIDGET_HEIGHT,
+            Page::Widget => ui::widget_height(self.moves()),
             Page::Languages => ui::LANGUAGES_HEIGHT,
         }
     }
@@ -790,7 +842,7 @@ impl App {
     }
 
     fn paint_flyout(&mut self) {
-        let height = self.page_height();
+        let (height, moves) = (self.page_height(), self.moves());
         let Some(canvas) = &mut self.flyout_canvas else { return };
         self.height.go(height, PAGE_MS);
         // Whole pixels, the same as the window gets.
@@ -815,7 +867,7 @@ impl App {
                 (Page::Usage, Some(usage)) => ui::usage_page(c, sheet, usage, self.bars.value()),
                 (Page::Main | Page::Usage, _) => ui::main_page(c, sheet, &self.view, name),
                 (Page::Settings, _) => ui::settings_page(c, sheet, settings, on, notes),
-                (Page::Widget, _) => ui::widget_page(c, sheet, settings, on),
+                (Page::Widget, _) => ui::widget_page(c, sheet, settings, on, moves),
                 (Page::Languages, _) => ui::language_page(c, sheet, settings),
             };
             if turn < 1.0 {
@@ -913,7 +965,11 @@ impl App {
             Action::InTime(in_time) => s.in_time = in_time,
             Action::Percents(percents) => s.percents = percents,
             Action::SecondLine(line) => s.second_line = line,
-            Action::Corner(corner) => s.corner = corner,
+            Action::Corner(corner) => {
+                s.corner = corner;
+                self.tell_rank();
+            }
+            Action::Move(right) => self.change_places(right),
             Action::Shorter => s.change_enough(-5),
             Action::Longer => s.change_enough(5),
             Action::Signal => s.signal = !s.signal,
@@ -1118,7 +1174,8 @@ unsafe extern "system" fn on_shell_moved(_: HWINEVENTHOOK, _: u32, window: HWND,
         return;
     }
     with(|app| {
-        if app.taskbar.is_some_and(|b| window == b.tray || window == b.window) {
+        let guest = app.guests.iter().any(|g| g.window == window.0 as isize);
+        if guest || app.taskbar.is_some_and(|b| window == b.tray || window == b.window) {
             let _ = unsafe { PostMessageW(Some(app.hub), WM_LAYOUT, WPARAM(0), LPARAM(0)) };
         }
     });
@@ -1213,6 +1270,10 @@ unsafe extern "system" fn widget_proc(window: HWND, msg: u32, wparam: WPARAM, lp
         // The right button goes straight to the settings.
         WM_RBUTTONUP => {
             with(|app| app.click_widget(Page::Settings));
+            return LRESULT(0);
+        }
+        _ if msg == neighbors::moved_message() => {
+            with(App::moved);
             return LRESULT(0);
         }
         _ => {}

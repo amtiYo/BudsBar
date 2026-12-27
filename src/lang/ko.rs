@@ -103,6 +103,7 @@ pub static TEXT: Text = Text {
     position: "위치",
     on_the_left: "왼쪽",
     by_the_clock: "시계 옆",
+    order: "위젯 순서",
     low_sound: "배터리 부족 알림음",
     autostart: "Windows 시작 시 실행",
     auto_update: "자동 업데이트",

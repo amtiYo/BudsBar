@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org). What users will notic
 
 ## Unreleased
 
+- When the widget of TwinkleBar stands on the same side of the taskbar, the widget settings have arrows that swap the two.
+
 ## 0.6.2 - 2026-12-27
 
 - In the closed case each earbud has its own estimated charge: its icon is filled to its own level, and the window shows both numbers in the title. The icons are green while they charge there.

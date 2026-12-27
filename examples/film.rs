@@ -461,7 +461,7 @@ impl<W: Write> Film<W> {
             Page::Main => ui::main_height(&self.view),
             Page::Usage => ui::usage_height(self.view.usage.as_ref().unwrap()),
             Page::Settings => ui::settings_height(true),
-            Page::Widget => ui::WIDGET_HEIGHT,
+            Page::Widget => ui::widget_height(None),
             Page::Languages => ui::LANGUAGES_HEIGHT,
         }
     }
@@ -552,7 +552,7 @@ impl<W: Write> Film<W> {
                 (Page::Usage, Some(usage)) => ui::usage_page(c, sheet, usage, self.bars.value(now)),
                 (Page::Main | Page::Usage, _) => ui::main_page(c, sheet, &self.view, self.name),
                 (Page::Settings, _) => ui::settings_page(c, sheet, &self.settings, on, notes),
-                (Page::Widget, _) => ui::widget_page(c, sheet, &self.settings, on),
+                (Page::Widget, _) => ui::widget_page(c, sheet, &self.settings, on, None),
                 (Page::Languages, _) => ui::language_page(c, sheet, &self.settings),
             }
         };

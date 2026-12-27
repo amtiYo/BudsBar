@@ -133,6 +133,7 @@ pub static TEXT: Text = Text {
     position: "Position",
     on_the_left: "À gauche",
     by_the_clock: "Près de l'heure",
+    order: "Ordre des widgets",
     low_sound: "Son si batterie faible",
     autostart: "Démarrer avec Windows",
     auto_update: "Mettre à jour automatiquement",

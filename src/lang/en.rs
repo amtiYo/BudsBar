@@ -121,6 +121,7 @@ pub static TEXT: Text = Text {
     position: "Position",
     on_the_left: "Left",
     by_the_clock: "By the clock",
+    order: "Widget order",
     low_sound: "Low battery sound",
     autostart: "Start with Windows",
     auto_update: "Update automatically",

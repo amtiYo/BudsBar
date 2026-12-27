@@ -133,6 +133,7 @@ pub static TEXT: Text = Text {
     position: "Місце",
     on_the_left: "Ліворуч",
     by_the_clock: "Біля годинника",
+    order: "Порядок віджетів",
     low_sound: "Звук за низького заряду",
     autostart: "Запускати разом із Windows",
     auto_update: "Оновлювати автоматично",

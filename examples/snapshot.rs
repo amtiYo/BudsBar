@@ -7,6 +7,7 @@ use budsbar::forecast::Forecast;
 use budsbar::gfx::{Canvas, Color, Gfx};
 use budsbar::lang::Lang;
 use budsbar::models::recognize;
+use budsbar::neighbors::Moves;
 use budsbar::refill::Refilled;
 use budsbar::settings::{Activity, Percents, SecondLine, Seen, Settings};
 use budsbar::status::{Placement, Status, Unit};
@@ -162,10 +163,14 @@ fn main() -> windows::core::Result<()> {
             let page = on(&theme, pointer, ui::TALLEST);
             c.paint(sheet, |c| drop(ui::settings_page(c, page, &settings, toggles, ui::Notes::default())));
             save(&c, &dir, &format!("flyout-settings{name}-{suffix}"));
-            let mut c = flyout(&gfx, ui::WIDGET_HEIGHT)?;
-            let page = on(&theme, Pointer::default(), ui::WIDGET_HEIGHT);
-            c.paint(sheet, |c| drop(ui::widget_page(c, page, &settings, toggles)));
-            save(&c, &dir, &format!("flyout-widget{name}-{suffix}"));
+            // Alone on the taskbar and with a widget of another program on the left.
+            let beside = Moves { sides: [true, false], vertical: false };
+            for (order, moves) in [("", None), ("-order", Some(beside))] {
+                let mut c = flyout(&gfx, ui::widget_height(moves))?;
+                let page = on(&theme, Pointer::default(), ui::widget_height(moves));
+                c.paint(sheet, |c| drop(ui::widget_page(c, page, &settings, toggles, moves)));
+                save(&c, &dir, &format!("flyout-widget{name}{order}-{suffix}"));
+            }
         }
         // The volume: under the mouse, under the keyboard, and dimmed together with the signal.
         for (name, volume, signal, pointer) in [

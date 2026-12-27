@@ -5,6 +5,7 @@ use crate::gfx::{Align, Canvas, Color, Font, Gfx, Rect};
 use crate::icons::{self, Fill};
 use crate::lang::{Lang, Speaks, fill};
 use crate::models::Form;
+use crate::neighbors::Moves;
 use crate::settings::{Activity, Percents, QUIETEST, SecondLine, Settings, audible};
 use crate::theme::Theme;
 use crate::update;
@@ -186,10 +187,14 @@ const fn rows(count: usize) -> f32 {
 }
 
 // Every page is as tall as what is on it.
-pub const WIDGET_HEIGHT: f32 = rows(4);
 pub const LANGUAGES_HEIGHT: f32 = 296.0;
 /// No page is taller than this.
 pub const TALLEST: f32 = settings_height(true);
+
+/// The row with arrows is there only when there is somebody to change places with.
+pub fn widget_height(moves: Option<Moves>) -> f32 {
+    rows(4 + moves.is_some() as usize)
+}
 
 pub fn usage_height(usage: &Usage) -> f32 {
     if usage.wear.is_some() { 322.0 } else { 296.0 }
@@ -218,6 +223,9 @@ mod glyph {
     pub const VOLUME: &str = "\u{E767}";
     pub const CHART: &str = "\u{E9D2}";
     pub const LANGUAGE: &str = "\u{E774}";
+    pub const TO_RIGHT: &str = "\u{E72A}";
+    pub const TO_TOP: &str = "\u{E74A}";
+    pub const TO_BOTTOM: &str = "\u{E74B}";
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -239,6 +247,8 @@ pub enum Action {
     SecondLine(SecondLine),
     /// The widget at the far end of the taskbar or by the clock.
     Corner(bool),
+    /// Changes places with the widget of another program: with the one on the right or below, or with the opposite one.
+    Move(bool),
     Shorter,
     Longer,
     Signal,
@@ -305,9 +315,12 @@ impl<'a> Page<'a> {
     }
 
     fn icon_button(&mut self, icon: &str, center: (f32, f32), action: Action) {
-        let (x, y) = center;
+        self.icon_button_in(icon, center, action, self.t.text);
+    }
+
+    fn icon_button_in(&mut self, icon: &str, (x, y): (f32, f32), action: Action, color: Color) {
         self.button(Rect::new(x - 18.0, y - 16.0, 36.0, 32.0), action);
-        self.c.text(icon, GLYPH, x, y, Align::Center, self.t.text);
+        self.c.text(icon, GLYPH, x, y, Align::Center, color);
     }
 
     fn label(&mut self, text: &str, y: f32) {
@@ -751,8 +764,8 @@ pub fn settings_page(c: &mut Canvas, sheet: Sheet, s: &Settings, on: Toggles, no
 }
 
 /// What the widget shows and where it stands. It changes on the taskbar right away, so there is no preview here.
-pub fn widget_page(c: &mut Canvas, sheet: Sheet, s: &Settings, on: Toggles) -> Vec<Hit> {
-    let lang = c.lang();
+pub fn widget_page(c: &mut Canvas, sheet: Sheet, s: &Settings, on: Toggles, moves: Option<Moves>) -> Vec<Hit> {
+    let (lang, t) = (c.lang(), sheet.theme);
     let mut p = Page::new(c, sheet);
     p.header(lang.widget);
 
@@ -785,6 +798,15 @@ pub fn widget_page(c: &mut Canvas, sheet: Sheet, s: &Settings, on: Toggles) -> V
         y,
         &[(lang.on_the_left, Action::Corner(true), s.corner), (lang.by_the_clock, Action::Corner(false), !s.corner)],
     );
+
+    if let Some(Moves { sides, vertical }) = moves {
+        y += STEP;
+        p.label(lang.order, y);
+        let arrows = if vertical { [glyph::TO_TOP, glyph::TO_BOTTOM] } else { [glyph::BACK, glyph::TO_RIGHT] };
+        for (i, x) in [RIGHT - 56.0, RIGHT - 16.0].into_iter().enumerate() {
+            p.icon_button_in(arrows[i], (x, y), Action::Move(i == 1), if sides[i] { t.text } else { t.faint });
+        }
+    }
 
     y += STEP;
     p.label(lang.hide_when_away, y);
@@ -926,6 +948,7 @@ mod tests {
                 }
             }
             check(lang.widget, header, whole - 34.0);
+            check(lang.order, BODY, whole - 84.0);
             check(lang.warn_at, BODY, whole - 140.0);
             check(&fill(lang.minutes, [("m", "180")]), BODY, 62.0);
             [lang.low_sound, lang.autostart, lang.auto_update, lang.hide_when_away]

@@ -91,6 +91,7 @@ pub static TEXT: Text = Text {
     position: "位置",
     on_the_left: "左侧",
     by_the_clock: "时钟旁",
+    order: "小组件顺序",
     low_sound: "低电量提示音",
     autostart: "随 Windows 启动",
     auto_update: "自动更新",

@@ -68,6 +68,8 @@ pub struct Settings {
     pub second_line: SecondLine,
     /// The widget stands at the far end of the taskbar and not by the clock.
     pub corner: bool,
+    /// The number in the row of widgets of different programs, see `barkit::neighbors::Rank`. TwinkleBar begins with 20.
+    pub order: u32,
     pub signal: bool,
     /// How loud the signal sounds, in percent of the loudest one and to a tenth: this way the slider moves smoothly.
     pub volume: f32,
@@ -124,6 +126,7 @@ impl Default for Settings {
             percents: Percents::One,
             second_line: SecondLine::Matches,
             corner: false,
+            order: 10,
             signal: true,
             volume: 66.0,
             hide_when_away: false,
@@ -258,6 +261,7 @@ impl Store {
         for (key, value) in [
             ("warn_minutes", s.warn_minutes),
             ("corner", s.corner as u32),
+            ("order", s.order),
             ("signal", s.signal as u32),
             ("hide_when_away", s.hide_when_away as u32),
             ("auto_update", s.auto_update as u32),
@@ -352,6 +356,7 @@ fn parse(text: &str) -> (Settings, Vec<Memory>) {
                 s.activity = named.map_or(s.activity, |i| Activity::ALL[i]);
             }
             "corner" => s.corner = value == "1",
+            "order" => s.order = value.parse().unwrap_or(s.order),
             "signal" => s.signal = value != "0",
             "volume" => s.volume = value.parse().ok().filter(|v: &f32| v.is_finite()).map_or(s.volume, audible),
             "hide_when_away" => s.hide_when_away = value == "1",
@@ -457,6 +462,7 @@ mod tests {
             percents: Percents::Both,
             second_line: SecondLine::Time,
             corner: true,
+            order: 20,
             signal: false,
             volume: 85.3,
             hide_when_away: true,

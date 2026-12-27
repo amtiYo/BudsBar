@@ -93,6 +93,7 @@ pub static TEXT: Text = Text {
     position: "位置",
     on_the_left: "左側",
     by_the_clock: "時計の横",
+    order: "ウィジェットの順序",
     low_sound: "残量低下の通知音",
     autostart: "Windowsと同時に起動",
     auto_update: "自動で更新",

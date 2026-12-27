@@ -279,6 +279,7 @@ texts! {
     position: Line,
     on_the_left: Line,
     by_the_clock: Line,
+    order: Line,
     low_sound: Line,
     autostart: Line,
     auto_update: Line,
