@@ -53,7 +53,7 @@ fn work(percent: u8) -> f32 {
 }
 
 impl Refill {
-    /// Takes in a new state. Returns true if there is something new to remember.
+    /// Takes in a new state, with the last known charge of the case. Returns true if there is something new to remember.
     pub fn observe(&mut self, status: &Status, now: f64) -> bool {
         let before = self.clone();
         // One common number came instead of two or the other way round: they are out of the case.
@@ -70,7 +70,10 @@ impl Refill {
             if let Some(old) = old.filter(|old| unit.percent > old.percent) {
                 self.learn(old, unit.percent, status.step, now);
             }
-            let charges = unit.charging || unit.placement == Placement::InCase && unit.percent == 100;
+            // A pair of Buds2 Pro once said "not charging" right before the lid closes, though the case has charge
+            // and an earbud had just gained a percent. So with such a case the place is enough.
+            let supplied = unit.percent == 100 || status.case.is_some_and(|c| c > EMPTY_CASE);
+            let charges = unit.charging || unit.placement == Placement::InCase && supplied;
             self.inside[side] = match old {
                 _ if !charges => None,
                 Some(old) if old.percent == unit.percent => Some(old),
@@ -203,6 +206,20 @@ mod tests {
         assert_eq!(after(70, 300.0, Placement::InCase), Band::default(), "used with a phone in between");
         assert_eq!(after(42, 1.0, Placement::InCase), Band::default(), "too short to be precise");
         assert_eq!(after(70, 12.0, Placement::Worn), Band::default(), "was not in the case");
+    }
+
+    #[test]
+    fn a_charged_case_charges_whatever_they_say() {
+        let closed_with = |case| {
+            let mut refill = Refill::default();
+            refill.observe(&both(31, 20, Placement::InCase), 0.0);
+            let idle = Unit { charging: false, ..unit(43, Placement::InCase) };
+            refill.observe(&Status::pair(idle, unit(31, Placement::InCase), case), 5.0 * MINUTE);
+            refill.estimate(case, 7.0 * MINUTE)
+        };
+        assert!(closed_with(Some(100)).unwrap().percent > 31);
+        assert_eq!(closed_with(Some(3)), None, "the case is empty");
+        assert_eq!(closed_with(None), None, "nobody knows what the case has");
     }
 
     #[test]

@@ -440,9 +440,9 @@ impl App {
         let estimate = self.forecast.estimate(&status, now);
         self.status = Some(status);
         let memory = self.store.device(headset.address, &headset.model);
-        let refilled = memory.refill.observe(&status, now);
         let before = (memory.last_seen.map(|s| s.percent), memory.case);
         memory.case = status.case.or(memory.case);
+        let refilled = memory.refill.observe(&Status { case: memory.case, ..status }, now);
         if let Some(e) = estimate {
             memory.last_seen = Some(Seen { percent: e.percent, at: now });
         }
