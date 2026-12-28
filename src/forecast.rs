@@ -98,9 +98,9 @@ struct Pace {
 
 impl Pace {
     /// How many percent of discharge "as usual" are worth.
-    const TRUST_DROP: f32 = 5.0;
+    const TRUST_DROP: f32 = 2.0;
     /// After this many percent an observation counts a third.
-    const MEMORY_DROP: f32 = 20.0;
+    const MEMORY_DROP: f32 = 10.0;
 
     fn learn(&mut self, drop: f32, real: f32, promised: f32) {
         let keep = (-drop / Self::MEMORY_DROP).exp();

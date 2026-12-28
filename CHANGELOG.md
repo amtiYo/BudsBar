@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org). What users will notic
 
 ## Unreleased
 
+- The time left follows a change in the drain sooner, which matters most below half of the charge.
+
 ## 0.7.0 - 2026-12-28
 
 - When the widget of TwinkleBar stands on the same side of the taskbar, the widget settings have arrows that swap the two.
