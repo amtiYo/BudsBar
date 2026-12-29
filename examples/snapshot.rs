@@ -33,6 +33,8 @@ fn main() -> windows::core::Result<()> {
         ("two", MINE, Waiting::Away, pair(worn(52), worn(47))),
         ("last", MINE, Waiting::Away, pair(worn(27), worn(33))),
         ("low", MINE, Waiting::Away, pair(worn(9), worn(14))),
+        ("apart", MINE, Waiting::Away, pair(worn(9), worn(70))),
+        ("off-apart", MINE, Waiting::Away, pair(out(9), out(70))),
         ("one", MINE, Waiting::Away, pair(in_case(80), worn(64))),
         ("charging", MINE, Waiting::Away, pair(in_case(41), in_case(38))),
         ("off", MINE, Waiting::Away, pair(out(61), out(59))),

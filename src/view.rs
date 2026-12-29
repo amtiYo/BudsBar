@@ -78,9 +78,16 @@ impl Gauge {
     }
 }
 
+/// Earbuds further apart than this, in percent, get a color each. Closer ones share the color of the weaker:
+/// they run out almost together, and two colors would only flicker around a threshold.
+const APART: u8 = 20;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct View {
+    /// Of the headphones as a whole: the earbud that runs out first decides.
     pub level: Level,
+    /// Of the left and the right one. They differ from `level` only when the charges are far apart.
+    pub levels: [Level; 2],
     pub form: Form,
     /// Charge of the left and the right one from 0 to 1, and whether the earbud counts in the forecast.
     pub buds: [(f32, bool); 2],
@@ -262,13 +269,27 @@ pub fn build(input: &Input) -> View {
     let doing = Doing::of(status);
     let any_worn = doing == Doing::Playing;
     // Low charge matters for headphones on the desk too: it is the best time to charge them.
-    let level = match (doing, matches) {
+    let level_for = |matches| match (doing, matches) {
         (Doing::Charging, _) => Level::Charging,
         (_, 0) => Level::Low,
         (_, 1) => Level::LastMatch,
         (Doing::Playing, _) => Level::Good,
         _ => Level::Resting,
     };
+    let level = level_for(matches);
+    let units = match status.charge {
+        Charge::Pair(pair) => pair,
+        Charge::Whole(unit) => [unit; 2],
+    };
+    let apart = units.iter().all(Unit::present) && units[0].percent.abs_diff(units[1].percent) >= APART;
+    let levels = [LEFT, RIGHT].map(|side| {
+        if !apart || side == estimate.side {
+            return level;
+        }
+        let minutes = input.forecast.minutes_left(side, units[side].percent);
+        // The other one is never worse than the one that runs out first.
+        level_for(Forecast::matches(minutes, settings.enough_minutes() as f32).max(matches))
+    });
     let drain = if any_worn { lang.drain } else { lang.usual_drain };
     let (percents, to_full) = match doing {
         Doing::Charging => while_charging(input.refilled.and_then(|r| r.minutes), input),
@@ -277,12 +298,13 @@ pub fn build(input: &Input) -> View {
 
     View {
         level,
+        levels,
         form: input.looks.form,
-        buds: match status.charge {
-            Charge::Pair(pair) => pair,
-            Charge::Whole(unit) => [unit; 2],
-        }
-        .map(|u| (u.percent as f32 / 100.0, u.present() && (u.worn() || !any_worn && level != Level::Resting))),
+        buds: [LEFT, RIGHT].map(|side| {
+            let u = units[side];
+            let counts = u.worn() || !any_worn && levels[side] != Level::Resting;
+            (u.percent as f32 / 100.0, u.present() && counts)
+        }),
         percent: Some(estimate.percent),
         worn: any_worn,
         first: match (percents, status.charge) {
@@ -370,6 +392,7 @@ fn waiting(input: &Input) -> View {
     };
     View {
         level: Level::Away,
+        levels: [Level::Away; 2],
         form: input.looks.form,
         buds: [(0.0, false); 2],
         percent: None,
@@ -742,6 +765,24 @@ mod tests {
         let v = view(bud(10), bud(30));
         assert_eq!((v.level, v.second.as_deref()), (Level::Low, Some("charge now")));
         assert_eq!(v.detail, "30 min left, charging recommended");
+    }
+
+    #[test]
+    fn earbuds_far_apart_have_their_own_colors() {
+        let v = view(bud(10), bud(70));
+        assert_eq!((v.level, v.levels), (Level::Low, [Level::Low, Level::Good]));
+        let v = view(bud(70), bud(20));
+        assert_eq!((v.level, v.levels), (Level::LastMatch, [Level::Good, Level::LastMatch]));
+        // Both are low, however far apart.
+        assert_eq!(view(bud(1), bud(21)).levels, [Level::Low, Level::LastMatch]);
+        // Close ones look the same, although the second would be enough for one more game.
+        assert_eq!(view(bud(10), bud(29)).levels, [Level::Low; 2]);
+        // Taken off: only the one that needs it calls to charge.
+        let v = view(placed(10, Placement::Out, false), placed(70, Placement::Out, false));
+        assert_eq!((v.levels, v.buds.map(|b| b.1)), ([Level::Low, Level::Resting], [true, false]));
+        // In the charging case both stay green.
+        let v = view(placed(10, Placement::InCase, true), placed(70, Placement::InCase, true));
+        assert_eq!(v.levels, [Level::Charging; 2]);
     }
 
     #[test]

@@ -580,7 +580,7 @@ impl App {
     /// The new state comes in place of the old one, or of what was seen halfway.
     fn change_view(&mut self, view: View) {
         // The clock in the window may go on, nobody sees it while it is closed.
-        let widget = |v: &View| (v.level, v.form, v.buds, v.first.clone(), v.second.clone(), v.percent);
+        let widget = |v: &View| (v.level, v.levels, v.form, v.buds, v.first.clone(), v.second.clone(), v.percent);
         if self.flyout_canvas.is_some() || widget(&view) != widget(&self.view) {
             let done = self.change.value();
             self.widget_slot[0] = self.widget_drawn(done);

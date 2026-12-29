@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org). What users will notic
 
 ## Unreleased
 
+- When the charges of the earbuds are 20% or more apart, each one has its own color: a low left earbud no longer turns a right one with 70% red.
+
 ## 0.7.2 - 2026-12-29
 
 - Microsoft Defender mistook version 0.7.1 for a trojan (`Wacatac.H!ml`, a guess of its machine learning) and could remove it. If BudsBar has disappeared, download it again and turn on "Start with Windows" once more. Defender on our computer lets this build through, but on VirusTotal the engine of Microsoft still flags it.

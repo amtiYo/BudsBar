@@ -314,7 +314,12 @@ impl Forecast {
 
     /// How many minutes a full battery lasts the way it goes today.
     pub fn full_minutes(&self, side: usize) -> f32 {
-        minutes(&self.times_today(side), 100)
+        self.minutes_left(side, 100)
+    }
+
+    /// How many minutes this battery lasts from this percent the way it goes today.
+    pub fn minutes_left(&self, side: usize, percent: u8) -> f32 {
+        minutes(&self.times_today(side), percent)
     }
 }
 

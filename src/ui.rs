@@ -102,19 +102,19 @@ fn exchange(c: &mut Canvas, done: f32, mut draw: impl FnMut(&mut Canvas, usize))
 }
 
 /// The whole picture of the headphones: a pair or over-ear ones. `place` tells where and how large it is.
+/// `colors` are those of the left and the right one, before and after.
 fn headset(
     c: &mut Canvas,
     m: Morph,
     t: &Theme,
-    colors: [Color; 2],
+    colors: [[Color; 2]; 2],
     place: impl Fn(&Canvas, Form) -> ((f32, f32), f32),
 ) {
     let both = m.both();
     let fills: [[Fill; 2]; 2] = std::array::from_fn(|i| {
-        both[i].buds.map(|(level, active)| Fill {
-            level,
-            color: if active { colors[i] } else { t.faint },
-            empty: t.faint,
+        std::array::from_fn(|side| {
+            let (level, active) = both[i].buds[side];
+            Fill { level, color: if active { colors[i][side] } else { t.faint }, empty: t.faint }
         })
     });
     if both[0].form == both[1].form {
@@ -232,7 +232,9 @@ pub fn widget<'a>(c: &mut Canvas, m: impl Into<Morph<'a>>, t: &Theme, bar: Bar, 
     c.stroke(button, 4.0, 1.0, t.line.fade(press.hover * 0.8));
 
     // Those that are away have a color only while they charge in the case.
-    let fills = m.both().map(|v| if v.level == Level::Away { t.good_fill } else { level_fill(t, v.level, t.text) });
+    let fills = m
+        .both()
+        .map(|v| v.levels.map(|level| if level == Level::Away { t.good_fill } else { level_fill(t, level, t.text) }));
     headset(c, m, t, fills, |c, form| {
         let (icon, k) = (icon_size(form), icon_scale(form));
         let at = match bar.vertical {
@@ -729,7 +731,7 @@ fn charge(c: &mut Canvas, t: &Theme, m: Morph, name: &str) {
     let both = m.both();
     let (titles, details) = (both.map(|v| v.title.as_str()), both.map(|v| v.detail.as_str()));
     let [Some(old), Some(new)] = both.map(|v| v.gauge) else {
-        headset(c, m, t, [t.good_fill; 2], |_, form| ((MID - icons::whole_width(form) * 1.25, 66.0), 2.5));
+        headset(c, m, t, [[t.good_fill; 2]; 2], |_, form| ((MID - icons::whole_width(form) * 1.25, 66.0), 2.5));
         words(c, titles, m.done, [Font::display(20.0); 2], (MID, 148.0), Align::Center, [t.text; 2]);
         words(c, details, m.done, [BODY; 2], (MID, 176.0), Align::Center, [t.muted; 2]);
         return;
@@ -762,13 +764,17 @@ fn charge(c: &mut Canvas, t: &Theme, m: Morph, name: &str) {
 fn parts(c: &mut Canvas, t: &Theme, m: Morph) {
     let both = m.both();
     let column = (RIGHT - MARGIN) / m.to.parts.len().max(1) as f32;
-    let color = |v: &View, part: &Part| match part.kind {
-        _ if part.charging => t.good_fill,
-        // The case is here for reference, the headphones are what matters.
-        Kind::Case(_) => t.muted,
+    let color = |v: &View, part: &Part| {
+        let level = match part.kind {
+            _ if part.charging => return t.good_fill,
+            // The case is here for reference, the headphones are what matters.
+            Kind::Case(_) => return t.muted,
+            Kind::Left => v.levels[0],
+            Kind::Right => v.levels[1],
+            Kind::Whole => v.level,
+        };
         // An earbud that is out is gray, as on the taskbar. Unless both are out with a low charge: then the color calls to charge.
-        _ if part.idle && (v.worn || v.level == Level::Resting) => t.faint,
-        _ => level_fill(t, v.level, t.text),
+        if part.idle && (v.worn || level == Level::Resting) { t.faint } else { level_fill(t, level, t.text) }
     };
     for (i, pair) in both[0].parts.iter().zip(&both[1].parts).enumerate() {
         let pair = [pair.0, pair.1];
