@@ -18,7 +18,7 @@ source = "git+https://github.com/megatocha/barkit#3a3a62c09c1ce0350a13bd2158c870
 
 [[package]]
 name = "budsbar"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "barkit",
  "barkit-res",

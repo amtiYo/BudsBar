@@ -1,6 +1,6 @@
 [package]
 name = "budsbar"
-version = "0.7.1"
+version = "0.7.2"
 edition = "2024"
 description = "Headphone battery on the Windows 11 taskbar, measured in games"
 license = "MIT"
