@@ -5,14 +5,16 @@
 
 mod shared;
 
+use budsbar::anim::spring;
 use budsbar::forecast::Forecast;
-use budsbar::gfx::{Canvas, Color, Gfx, Rect};
+use budsbar::gfx::{Canvas, Color, Gfx, Image, Rect};
 use budsbar::lang::{Lang, Speaks};
 use budsbar::models::recognize;
 use budsbar::refill::Refilled;
 use budsbar::settings::{Activity, Percents, Settings, parse_curve};
 use budsbar::status::{LEFT, Placement, RIGHT, Status, Unit};
 use budsbar::theme::Theme;
+use budsbar::turn::{self, Place, Way};
 use budsbar::ui::{self, Action, Bar, Fit, Glow, Hit, Morph, Motion, Notes, Pointer, Press, Sheet, Slide, Toggles};
 use budsbar::view::{self, Looks, View, Waiting};
 use budsbar::wear::{Mark, Wear};
@@ -58,27 +60,40 @@ struct Tween {
     to: f32,
     start: f32,
     ms: f32,
+    heavy: bool,
 }
 
 impl Tween {
     fn at(value: f32) -> Self {
-        Self { from: value, to: value, start: 0.0, ms: 0.0 }
+        Self { from: value, to: value, start: 0.0, ms: 0.0, heavy: false }
     }
 
     fn go(&mut self, to: f32, ms: f32, now: f32) {
         if to != self.to {
-            *self = Self { from: self.value(now), to, start: now, ms };
+            *self = Self { from: self.value(now), to, start: now, ms, heavy: false };
         }
+    }
+
+    fn glide(&mut self, to: f32, ms: f32, now: f32) {
+        if to != self.to {
+            self.go(to, ms, now);
+            self.heavy = true;
+        }
+    }
+
+    fn running(&self, now: f32) -> bool {
+        (now - self.start) * 1000.0 < self.ms
     }
 
     /// From 0 to 1, starting now.
     fn way(ms: f32, now: f32) -> Self {
-        Self { from: 0.0, to: 1.0, start: now, ms }
+        Self { from: 0.0, to: 1.0, start: now, ms, heavy: false }
     }
 
     fn value(&self, now: f32) -> f32 {
         let t = if self.ms <= 0.0 { 1.0 } else { ((now - self.start) * 1000.0 / self.ms).clamp(0.0, 1.0) };
-        self.from + (self.to - self.from) * (1.0 - (1.0 - t).powi(4))
+        let way = if self.heavy { spring(t) } else { 1.0 - (1.0 - t).powi(4) };
+        self.from + (self.to - self.from) * way
     }
 }
 
@@ -92,6 +107,10 @@ enum Page {
 }
 
 impl Page {
+    fn footer(self) -> bool {
+        matches!(self, Page::Main | Page::Usage | Page::Settings)
+    }
+
     fn depth(self) -> u8 {
         match self {
             Page::Main => 0,
@@ -128,7 +147,9 @@ struct Film<W: Write> {
     lapse: bool,
     page: Page,
     before: Page,
+    /// How deep the window is, see `turn`.
     turn: Tween,
+    settled: bool,
     height: Tween,
     open: Tween,
     bars: Tween,
@@ -203,7 +224,8 @@ impl<W: Write> Film<W> {
             fading: None,
             page: Page::Main,
             before: Page::Main,
-            turn: Tween::at(1.0),
+            turn: Tween::at(0.0),
+            settled: false,
             height: Tween::at(0.0),
             open: Tween::at(0.0),
             bars: Tween::at(1.0),
@@ -432,8 +454,9 @@ impl<W: Write> Film<W> {
     }
 
     fn turn_page(&mut self, page: Page) {
-        self.turn = Tween::at(0.0);
-        self.turn.go(1.0, PAGE_MS, self.now);
+        let deeper = page.depth() > self.page.depth();
+        self.turn = Tween::at(!deeper as u8 as f32);
+        self.turn.glide(deeper as u8 as f32, Way::Slide.ms(), self.now);
         (self.before, self.page) = (self.page, page);
     }
 
@@ -521,7 +544,11 @@ impl<W: Write> Film<W> {
     }
 
     fn page_height(&self) -> f32 {
-        match self.page {
+        self.height_of(self.page)
+    }
+
+    fn height_of(&self, page: Page) -> f32 {
+        match page {
             Page::Main => ui::main_height(&self.view),
             Page::Usage => ui::usage_height(self.view.usage.as_ref().unwrap()),
             Page::Settings => ui::settings_height(true),
@@ -576,7 +603,12 @@ impl<W: Write> Film<W> {
         let open = self.open.value(now);
         self.hits.clear();
         if open > 0.0 {
-            self.height.go(self.page_height(), PAGE_MS, now);
+            if self.turn.running(now) {
+                self.height.glide(self.page_height(), Way::Slide.ms(), now);
+            } else {
+                self.height.go(self.page_height(), PAGE_MS, now);
+            }
+            self.settled = self.turn.running(now) || self.settled && self.height.running(now);
             let height = (self.height.value(now) * s).round() / s;
             let top = FLOOR - height + (1.0 - open) * (height + GAP);
             let (window, hits) = self.window(&theme, sheet, height, top)?;
@@ -608,10 +640,15 @@ impl<W: Write> Film<W> {
     fn window(&mut self, theme: &Theme, sheet: Color, height: f32, top: f32) -> Result<(Picture, Vec<Hit>)> {
         let (s, now) = (self.scale, self.now);
         let whole = Rect::new(0.0, 0.0, ui::WIDTH, height);
-        let mouse = (self.cursor.0 - MARGIN, self.cursor.1 - top);
+        // On a canvas for the tallest page they all stand on the bottom edge, like in the program.
+        let snap = |v: f32| (v * s).round() / s;
+        let tall = snap(ui::TALLEST);
+        let own = |film: &Self, page| if film.settled { snap(film.height_of(page)) } else { height };
+        let mine = own(self, self.page);
+        let mouse = (self.cursor.0 - MARGIN, self.cursor.1 - top - (height - mine));
         let on = Toggles { signal: 1.0, autostart: 1.0, update: Some(1.0), hide: 0.0 };
         let notes = Notes { list: (self.list.to > 0.5, self.list.value(now)), ..Default::default() };
-        let draw = |film: &Self, c: &mut Canvas, page, hover| {
+        let draw = |film: &Self, c: &mut Canvas, page, hover, height| {
             let pointer = Pointer { hover, pressed: film.pressed, focus: None };
             let glow = |(action, hover, press): &(Action, Tween, Tween)| Glow {
                 action: *action,
@@ -632,29 +669,40 @@ impl<W: Write> Film<W> {
                 (Page::Languages, _) => ui::language_page(c, sheet, &film.settings),
             }
         };
-        let mut c = Canvas::new(&self.gfx, (ui::WIDTH * s).round() as i32, (height * s).round() as i32, s)?;
+        let wide = (ui::WIDTH * s).round() as i32;
+        let mut c = Canvas::new(&self.gfx, wide, (tall * s).round() as i32, s)?;
+        c.drop = tall - mine;
         // The first pass only tells what is under the mouse.
         let mut hits = Vec::new();
-        c.paint(sheet, |c| hits = draw(self, c, self.page, None));
+        c.paint(sheet, |c| hits = draw(self, c, self.page, None, mine));
         let hover = hits.iter().rev().find(|h| h.rect.contains(mouse.0, mouse.1)).map(|h| h.action);
         self.follow(hover);
-        let turn = self.turn.value(now);
-        let side = if self.page.depth() > self.before.depth() { 28.0 } else { -28.0 };
+        c.paint(sheet, |c| drop(draw(self, c, self.page, hover, mine)));
+        if self.turn.running(now) {
+            let new = Picture::from(&c);
+            let leaving = own(self, self.before);
+            c.drop = tall - leaving;
+            c.paint(sheet, |c| drop(draw(self, c, self.before, None, leaving)));
+            let old = Picture::from(&c);
+            let (upper, deep) = if self.turn.to == 1.0 { (&old, &new) } else { (&new, &old) };
+            let footer = if self.before.footer() && self.page.footer() { ui::FOOTER } else { 0.0 };
+            let place = Place { ground: sheet, height, footer };
+            turn::frame(&mut c, Way::Slide, self.turn.value(now), [&upper.pixels, &deep.pixels], &place);
+        }
+        let shown = Picture::from(&c);
+        let mut c = Canvas::new(&self.gfx, wide, (height * s).round() as i32, s)?;
+        let above = shown.pixels.len() - (c.width * c.height) as usize;
+        let pixels = shown.pixels[above..].to_vec();
+        let image = Image { width: c.width as usize, height: c.height as usize, pixels };
         c.paint(sheet, |c| {
-            if turn < 1.0 {
-                (c.opacity, c.shift) = (1.0 - turn, -side * turn);
-                draw(self, c, self.before, None);
-            }
-            (c.opacity, c.shift) = (turn, side * (1.0 - turn));
-            draw(self, c, self.page, hover);
-            (c.opacity, c.shift) = (1.0, 0.0);
+            c.image(&image, whole, 0.0);
             c.stroke(whole, 8.0, 1.0, theme.text.fade(0.14));
         });
         let mut picture = Picture::from(&c);
         c.paint(NOTHING, |c| c.fill(whole, 8.0, WHITE));
         picture.cut_out(&c);
         for hit in &mut hits {
-            (hit.rect.x, hit.rect.y) = (hit.rect.x + MARGIN, hit.rect.y + top);
+            (hit.rect.x, hit.rect.y) = (hit.rect.x + MARGIN, hit.rect.y + top + height - mine);
         }
         Ok((picture, hits))
     }
