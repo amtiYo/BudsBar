@@ -1,7 +1,7 @@
 #![cfg(windows)]
 
 // The canvas, the taskbar and the colors are shared with TwinkleBar.
-pub use barkit::{anim, gfx, neighbors, raster, shell, startup, theme};
+pub use barkit::{anim, gfx, neighbors, raster, shell, startup, theme, turn};
 
 pub mod app;
 pub mod forecast;

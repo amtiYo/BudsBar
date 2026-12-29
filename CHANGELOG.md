@@ -5,6 +5,7 @@ Versions follow [Semantic Versioning](https://semver.org). What users will notic
 ## Unreleased
 
 - The time left follows a change in the drain sooner, which matters most below half of the charge.
+- One page of the window gives way to another calmly: they no longer show through each other, and the strip at the bottom no longer jumps.
 
 ## 0.7.0 - 2026-12-28
 

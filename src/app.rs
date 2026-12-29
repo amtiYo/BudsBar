@@ -12,11 +12,12 @@ use crate::neighbors::{self, Button, Guest, Moves, Neighbors, Rank, Watch};
 use crate::radio::{self, RadioEvent, RadioWatch};
 use crate::report;
 use crate::settings::{SecondLine, Seen, Settings, Store};
-use crate::shell::{self, Taskbar};
+use crate::shell::{self, Edge, Taskbar};
 use crate::sound;
 use crate::startup::Startup;
 use crate::status::Status;
 use crate::theme::Theme;
+use crate::turn::{self, Turn, Way};
 use crate::ui::{self, Action, Bar, Fit, Glow, Hit, Morph, Motion, Pointer, Press, Slide};
 use crate::update::{self, News, Updater};
 use crate::view::{self, Alarm, Level, Looks, View, Waiting};
@@ -104,6 +105,11 @@ impl Page {
         }
     }
 
+    /// A strip at the bottom.
+    fn footer(self) -> bool {
+        matches!(self, Self::Main | Self::Usage | Self::Settings)
+    }
+
     /// Deeper pages come from the right.
     fn depth(self) -> u8 {
         match self {
@@ -177,9 +183,11 @@ struct App {
     flyout_canvas: Option<Canvas>,
     open: Tween,
     page: Page,
-    /// The page that is leaving while `turn` goes from 0 to 1.
+    /// The page that is leaving during the `turn`.
     before: Page,
-    turn: Tween,
+    turn: Option<Turn>,
+    /// The page is drawn as tall as it is going to be: while the window still grows to it, nothing on it moves.
+    settled: bool,
     /// The window grows and shrinks together with the pages.
     height: Tween,
     /// The size it has on the screen now.
@@ -367,7 +375,8 @@ pub fn run(
             open: Tween::at(0.0),
             page: Page::Main,
             before: Page::Main,
-            turn: Tween::at(1.0),
+            turn: None,
+            settled: false,
             height: Tween::at(0.0),
             size: (0, 0),
             anchor: 0,
@@ -830,7 +839,7 @@ impl App {
         self.taskbar = Some(bar);
         self.autostart = STARTUP.enabled();
         self.toggles[1] = Tween::at(self.autostart as u8 as f32);
-        (self.page, self.turn) = (page, Tween::at(1.0));
+        (self.page, self.turn, self.settled) = (page, None, false);
         self.pointer = Pointer::default();
         self.list = Tween::at(0.0);
         self.glow.clear();
@@ -884,7 +893,11 @@ impl App {
 
     /// How tall the window has to be for the page that is open.
     fn page_height(&self) -> f32 {
-        match self.page {
+        self.height_of(self.page)
+    }
+
+    fn height_of(&self, page: Page) -> f32 {
+        match page {
             Page::Main => ui::main_height(&self.view),
             Page::Usage => self.view.usage.as_ref().map_or_else(|| ui::main_height(&self.view), ui::usage_height),
             Page::Settings => ui::settings_height(self.updater.is_some()),
@@ -903,6 +916,22 @@ impl App {
         // ShowWindow would raise the window to the very top, and this way it never covers a game.
         let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
         let _ = unsafe { SetWindowPos(self.flyout, Some(bar.window), x, y, w, h, flags) };
+        // The picture comes to the screen a frame later than the window moves. So the layer holds on to the edge that
+        // stays in place: otherwise everything on it jumps while the window grows.
+        if let (Some(layer), Some(canvas)) = (self.layer, &self.flyout_canvas) {
+            let top = if self.hangs() { 0 } else { h - canvas.height };
+            let flags = SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOREDRAW | SWP_NOCOPYBITS;
+            let _ = unsafe { SetWindowPos(layer, None, 0, top, 0, 0, flags) };
+        }
+    }
+
+    /// The window hangs from a taskbar at the top, everywhere else it stands on its bottom edge.
+    fn hangs(&self) -> bool {
+        self.taskbar.is_some_and(|b| b.edge == Edge::Top)
+    }
+
+    fn turning(&self) -> bool {
+        self.turn.as_ref().is_some_and(Turn::running)
     }
 
     /// The light, the numbers of the chart: all that goes after the mouse.
@@ -928,14 +957,49 @@ impl App {
 
     fn paint_flyout(&mut self) {
         self.follow_pointer();
-        let (height, moves) = (self.page_height(), self.moves());
-        let Some(canvas) = &mut self.flyout_canvas else { return };
-        self.height.go(height, PAGE_MS);
+        let height = self.page_height();
+        let Some(mut canvas) = self.flyout_canvas.take() else { return };
+        match &self.turn {
+            Some(turn) if turn.running() => self.height.glide(height, turn.ms()),
+            _ => self.height.go(height, PAGE_MS),
+        }
+        self.settled = self.turning() || self.settled && self.height.running();
         // Whole pixels, the same as the window gets.
-        let height = (self.height.value() * canvas.scale).round() / canvas.scale;
-        let turn = self.turn.value();
-        // Both pages slide the same way: a deeper one comes from the right and leaves to the right.
-        let side = if self.page.depth() > self.before.depth() { 28.0 } else { -28.0 };
+        let scale = canvas.scale;
+        let whole = |v: f32| (v * scale).round() / scale;
+        let shown = whole(self.height.value());
+        let height = if self.settled { whole(height) } else { shown };
+        let mut hits = self.paint_page(&mut canvas, self.page, height);
+        if let Some(turn) = self.turn.as_ref().filter(|t| t.running()) {
+            let place = turn::Place {
+                ground: self.sheet_theme().sheet,
+                height: if self.hangs() { canvas.height as f32 / canvas.scale } else { shown },
+                footer: if self.before.footer() && self.page.footer() && !self.hangs() { ui::FOOTER } else { 0.0 },
+            };
+            turn.over(&mut canvas, &place);
+        } else {
+            self.turn = None;
+        }
+        if self.settled && !self.hangs() {
+            hits.iter_mut().for_each(|h| h.rect.y += shown - height);
+        }
+        self.hits = hits;
+        if let Some(layer) = self.layer {
+            let _ = canvas.present_layered(layer);
+        }
+        self.flyout_canvas = Some(canvas);
+        if self.size != self.flyout_size(self.taskbar.map_or(1.0, |b| b.scale)) {
+            self.place_flyout();
+        }
+    }
+
+    fn sheet_theme(&self) -> Theme {
+        if self.backdrop { self.theme } else { self.theme.solid() }
+    }
+
+    /// Draws one page and tells where its buttons are.
+    fn paint_page(&self, canvas: &mut Canvas, page: Page, height: f32) -> Vec<Hit> {
+        let moves = self.moves();
         let [signal, autostart, update, hide] = self.toggles.map(|t| t.value());
         let on = ui::Toggles { signal, autostart, update: self.updater.is_some().then_some(update), hide };
         let newer = match &self.news {
@@ -945,7 +1009,7 @@ impl App {
         let notes = ui::Notes { copied: self.copied, newer, list: (self.list.target() > 0.5, self.list.value()) };
         let name = self.headset.as_ref().map_or("", |h| h.name.as_str());
         let mut hits = Vec::new();
-        let theme = if self.backdrop { self.theme } else { self.theme.solid() };
+        let theme = self.sheet_theme();
         let glow = |(action, hover, press): &(Action, Tween, Tween)| Glow {
             action: *action,
             hover: hover.value(),
@@ -958,29 +1022,18 @@ impl App {
         };
         let sheet = ui::Sheet { theme: &theme, pointer: self.pointer, height, motion };
         let state = Morph { from: self.was.as_ref(), to: &self.view, done: self.change.value() };
+        canvas.drop = if self.hangs() { 0.0 } else { canvas.height as f32 / canvas.scale - height };
         canvas.paint(theme.sheet, |c| {
             let settings = &self.store.settings;
-            let draw = |c: &mut Canvas, page| match (page, &self.view.usage) {
+            hits = match (page, &self.view.usage) {
                 (Page::Usage, Some(usage)) => ui::usage_page(c, sheet, usage, self.bars.value()),
                 (Page::Main | Page::Usage, _) => ui::main_page(c, sheet, state, name),
                 (Page::Settings, _) => ui::settings_page(c, sheet, settings, on, notes),
                 (Page::Widget, _) => ui::widget_page(c, sheet, settings, on, moves),
                 (Page::Languages, _) => ui::language_page(c, sheet, settings),
             };
-            if turn < 1.0 {
-                (c.opacity, c.shift) = (1.0 - turn, -side * turn);
-                draw(c, self.before);
-            }
-            (c.opacity, c.shift) = (turn, side * (1.0 - turn));
-            hits = draw(c, self.page);
         });
-        self.hits = hits;
-        if let Some(layer) = self.layer {
-            let _ = canvas.present_layered(layer);
-        }
-        if self.size != self.flyout_size(self.taskbar.map_or(1.0, |b| b.scale)) {
-            self.place_flyout();
-        }
+        hits
     }
 
     // ------------------------------------------------------------ animation
@@ -992,12 +1045,12 @@ impl App {
     }
 
     fn moving(&self) -> Moving {
-        let page = [self.turn, self.height, self.bars, self.list, self.told.2];
+        let page = [self.height, self.bars, self.list, self.told.2];
         let slide = self.slide.is_some_and(|s| s.2.running());
         let glow = self.glow.iter().any(|(_, light, press)| light.running() || press.running());
         Moving {
             window: self.open.running(),
-            page: slide || glow || page.iter().chain(&self.toggles).any(Tween::running),
+            page: slide || glow || self.turning() || page.iter().chain(&self.toggles).any(Tween::running),
             change: self.change.running(),
             widget: self.widget_hover.running() || self.widget_press.running(),
         }
@@ -1156,17 +1209,26 @@ impl App {
         let back = page.depth() < self.page.depth();
         // With the keyboard the focus goes to the first button of a new page, and on the way back to where it came from.
         let focus = if back { self.page.opener() } else { Action::Back };
-        self.turn = if page == self.before && self.turn.running() {
-            self.turn.reversed(PAGE_MS)
-        } else {
-            let mut turn = Tween::at(0.0);
-            turn.go(1.0, PAGE_MS);
-            turn
-        };
+        self.start_turn(page);
         (self.before, self.page) = (self.page, page);
         self.pointer.focus = self.pointer.focus.map(|_| focus);
         self.pointer.hover = None;
         self.paint_flyout();
+    }
+
+    fn start_turn(&mut self, page: Page) {
+        let Some(mut canvas) = self.flyout_canvas.take() else { return };
+        if page == self.before && self.turning() {
+            let height = (self.height_of(self.page) * canvas.scale).round() / canvas.scale;
+            self.paint_page(&mut canvas, self.page, height);
+            if let Some(turn) = &mut self.turn {
+                turn.reverse(&canvas);
+            }
+        } else {
+            // The last frame is the page that leaves.
+            self.turn = Some(Turn::new(Way::Slide, page.depth() > self.page.depth(), &canvas));
+        }
+        self.flyout_canvas = Some(canvas);
     }
 
     /// The new version is on the disk. It takes over when nobody will notice that the widget is gone for a moment.

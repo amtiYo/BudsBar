@@ -308,7 +308,7 @@ const MARGIN: f32 = 22.0;
 const RIGHT: f32 = WIDTH - MARGIN;
 const MID: f32 = WIDTH / 2.0;
 /// The bar with buttons at the bottom, like in the quick settings of Windows 11.
-const FOOTER: f32 = 48.0;
+pub const FOOTER: f32 = 48.0;
 /// Rows of the settings: the middle of the first one and the distance between them.
 const FIRST: f32 = 70.0;
 const STEP: f32 = 38.0;
