@@ -38,14 +38,13 @@ Visual Studio and the Windows SDK are not needed.
 | `src/models.rs` | Names of models, their shape and battery life |
 | `src/lang/` | Texts, one file per language |
 | `src/settings.rs` | `%APPDATA%\BudsBar\BudsBar.ini` |
-| `src/update.rs` | Updates from GitHub Releases |
-| `src/radio.rs` | Tells when the Bluetooth adapter has news |
-| [barkit](https://github.com/megatocha/barkit) | A library shared with TwinkleBar, in a repository of its own: the canvas, the themes, the animations, the taskbar and the room left on it, the start with Windows |
+| `src/lib.rs` | `PROGRAM`: where updates come from. Only builds of `build.ps1` update themselves |
+| [barkit](https://github.com/megatocha/barkit) | A library shared with QuickBar, in a repository of its own: the canvas, the themes, the animations, the taskbar and the room left on it, the start with Windows, updates, events of the Bluetooth adapter, connected devices and their charge, the only instance, the settings file. What both programs need goes there and not into both |
 
 ## Rules
 
 - **Stay light.** The exe is under 1 MB, the process takes about 4 MB of its own memory and no processor time while nothing changes. No new dependencies, no timers that poll, no redrawing of what hasn't changed. If a change adds memory or size, write how much in the pull request.
-- **Never send anything to the headphones** and never add network requests. The only ones are in `update.rs`, and [PRIVACY.md](PRIVACY.md) promises that.
+- **Never send anything to the headphones** and never add network requests. The only ones are in `update` of barkit, and [PRIVACY.md](PRIVACY.md) promises that.
 - **Texts live only in `src/lang`.** A new line goes into every language file: the compiler finds the missing ones, and `every_language_fits` checks that they fit. The tone is formal and neutral: no familiar address ("ты", "du", "tú"), no colloquial words, no jokes. Say in the pull request which translations a machine made.
 - **Keep logic apart from Windows.** What can be tested without a window goes to `view.rs`, `forecast.rs` or a source, with a test next to it.
 - **Look at what you changed.** After any change in the interface run `snapshot` and open the pictures: light, dark and high contrast, and a long language such as German.

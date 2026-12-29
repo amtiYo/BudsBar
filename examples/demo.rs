@@ -13,7 +13,7 @@ use budsbar::link::{Event, Headset, Source};
 use budsbar::models::recognize;
 use budsbar::settings::Store;
 use budsbar::status::{Placement, Status, Unit};
-use budsbar::update;
+use budsbar::{PROGRAM, update};
 use std::time::Duration;
 
 fn main() -> windows::core::Result<()> {
@@ -21,7 +21,7 @@ fn main() -> windows::core::Result<()> {
     if args.iter().any(|a| a == "--version") {
         return Ok(());
     }
-    let newer = std::env::var("BUDSBAR_DEMO_UPDATE").ok().map(|path| update::pretend("99.0.0", path.into()));
+    let newer = std::env::var("BUDSBAR_DEMO_UPDATE").ok().map(|path| PROGRAM.pretend("99.0.0", path.into()));
     let name = args.first().cloned().unwrap_or("Galaxy Buds2 Pro".into());
     let mut rest = args.into_iter().skip(1).peekable();
     let number = |rest: &mut std::iter::Peekable<_>| {

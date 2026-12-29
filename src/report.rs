@@ -1,8 +1,9 @@
 //! The problem report: a text to paste into an issue. It never goes anywhere by itself and has
 //! no Bluetooth addresses in it. Always in English, so that anyone can help.
 
+use crate::bluetooth::Device;
 use crate::lang::Lang;
-use crate::link::{Device, Headset, Source};
+use crate::link::{Headset, Source};
 use crate::models::{Channel, Form};
 use crate::shell::{Edge, Windows};
 use crate::status::{Charge, Placement, Status, Unit};
@@ -185,7 +186,7 @@ mod tests {
     /// The headphones are connected, but the program didn't recognize them: these lines are enough to add them.
     #[test]
     fn lists_devices_it_did_not_recognize() {
-        let devices = vec![Device { address: 0xA1B2C3D4E5F6, name: "XYZ-1".into(), class: 0x240404 }];
+        let devices = vec![Device { address: 0xA1B2C3D4E5F6, name: "XYZ-1".into(), class: 0x240404, connected: true }];
         let text = write(&Facts { devices, ..facts() });
         assert!(text.contains("Headphones: not found\r\nConnected: XYZ-1, class 240404\r\n"), "{text}");
         assert!(!text.contains("A1B2C3"));

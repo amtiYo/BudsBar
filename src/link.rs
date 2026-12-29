@@ -3,6 +3,7 @@
 //! We connect only when Windows already keeps a connection to the headphones. Otherwise `connect`
 //! would pull them to the PC by itself and could take them away from a phone.
 
+use crate::bluetooth::{Device, devices};
 use crate::models::{self, Channel, Model};
 use crate::sources::{apple, fast_pair, samsung, system};
 use crate::status::Status;
@@ -45,20 +46,6 @@ pub enum Source {
     FastPair,
     Apple,
     Windows,
-}
-
-/// A connected Bluetooth device as Windows sees it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Device {
-    pub address: u64,
-    pub name: String,
-    pub class: u32,
-}
-
-impl Device {
-    pub fn audio(&self) -> bool {
-        self.class >> 8 & 0x1F == 4
-    }
 }
 
 /// The last refusal when connecting to the headphones, for the problem report.
@@ -252,39 +239,10 @@ fn open(address: u64, service: GUID) -> Option<Socket> {
     }
 }
 
-/// Everything connected over Bluetooth right now. The radio is not used: Windows answers from memory.
-pub fn devices() -> Vec<Device> {
-    let search = BLUETOOTH_DEVICE_SEARCH_PARAMS {
-        dwSize: size_of::<BLUETOOTH_DEVICE_SEARCH_PARAMS>() as u32,
-        fReturnConnected: true.into(),
-        ..Default::default()
-    };
-    let mut info = BLUETOOTH_DEVICE_INFO { dwSize: size_of::<BLUETOOTH_DEVICE_INFO>() as u32, ..Default::default() };
-    let mut found = Vec::new();
-    unsafe {
-        let Ok(find) = BluetoothFindFirstDevice(&search, &mut info) else { return found };
-        loop {
-            if info.fConnected.as_bool() {
-                let len = info.szName.iter().position(|&c| c == 0).unwrap_or(info.szName.len());
-                found.push(Device {
-                    address: info.Address.Anonymous.ullLong,
-                    name: String::from_utf16_lossy(&info.szName[..len]),
-                    class: info.ulClassofDevice,
-                });
-            }
-            if BluetoothFindNextDevice(find, &mut info).is_err() {
-                break;
-            }
-        }
-        let _ = BluetoothFindDeviceClose(find);
-    }
-    found
-}
-
 /// The connected headphones. If there are several, stay with the previous ones.
 fn connected(current: Option<u64>) -> Option<Headset> {
     let mut found = None;
-    for device in devices() {
+    for device in devices(false) {
         if found.is_none() || Some(device.address) == current {
             found = identify(device).or(found);
         }

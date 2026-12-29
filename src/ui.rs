@@ -1,5 +1,6 @@
 //! What everything looks like. Draws on a canvas and returns clickable areas, knows nothing about windows.
 
+use crate::PROGRAM;
 use crate::forecast::BANDS;
 use crate::gfx::{Align, Canvas, Color, Font, Gfx, Rect};
 use crate::icons::{self, Fill};
@@ -8,7 +9,6 @@ use crate::models::Form;
 use crate::neighbors::Moves;
 use crate::settings::{Activity, Percents, QUIETEST, SecondLine, Settings, audible};
 use crate::theme::Theme;
-use crate::update;
 use crate::view::{Gauge, Kind, Level, Part, Usage, View};
 
 /// The color of the charge. `calm` is used while everything is fine.
@@ -934,8 +934,8 @@ pub fn settings_page(c: &mut Canvas, sheet: Sheet, s: &Settings, on: Toggles, no
     let mut p = Page::new(c, sheet);
     let title = p.header(lang.settings);
     let (version, ink) = match notes.newer {
-        Some(newer) => (format!("{} → {newer}", update::VERSION), t.accent),
-        None => (update::VERSION.into(), t.muted),
+        Some(newer) => (format!("{} → {newer}", PROGRAM.version), t.accent),
+        None => (PROGRAM.version.into(), t.muted),
     };
     let width = p.c.measure(&version, CAPTION).ceil();
     let x = title + 10.0;

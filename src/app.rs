@@ -21,6 +21,7 @@ use crate::turn::{self, Turn, Way};
 use crate::ui::{self, Action, Bar, Fit, Glow, Hit, Morph, Motion, Pointer, Press, Slide};
 use crate::update::{self, News, Updater};
 use crate::view::{self, Alarm, Level, Looks, View, Waiting};
+use crate::{PROGRAM, bluetooth};
 use std::cell::RefCell;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -327,7 +328,7 @@ pub fn run(
         let on = |v: bool| Tween::at(v as u8 as f32);
         let autostart = STARTUP.enabled();
         let auto = store.settings.auto_update;
-        let updater = updates.and_then(|fetch| Updater::start(fetch, auto, move || post(WM_UPDATE)));
+        let updater = updates.and_then(|fetch| Updater::start(PROGRAM, fetch, auto, move || post(WM_UPDATE)));
         let mut app = App {
             gfx: Gfx::new(lang.tag)?,
             theme: Theme::current(),
@@ -1141,7 +1142,7 @@ impl App {
                     updater.turn(s.auto_update);
                 }
             }
-            Action::OpenReleases => return shell::open(update::RELEASES),
+            Action::OpenReleases => return shell::open(PCWSTR(PROGRAM.releases().as_ptr())),
             Action::HideWhenAway => s.hide_when_away = !s.hide_when_away,
             Action::Language(language) => {
                 s.language = language;
@@ -1174,7 +1175,7 @@ impl App {
 
     fn report(&self) -> String {
         // Phones and mice don't matter here. Headphones that never told their class have class 0.
-        let devices = link::devices().into_iter().filter(|d| d.audio() || d.class == 0).collect();
+        let devices = bluetooth::devices(false).into_iter().filter(|d| d.audio() || d.class == 0).collect();
         let hidden = self.view.level == Level::Away && self.store.settings.hide_when_away;
         report::write(&report::Facts {
             windows: shell::Windows::current(),

@@ -19,6 +19,7 @@ mod zh_cn;
 
 use crate::gfx::{Canvas, Gfx};
 use crate::settings::Activity;
+pub use barkit::lang::fill;
 use std::ops::Deref;
 
 /// Order of the list in the settings: English first, then by native name.
@@ -51,20 +52,12 @@ impl Lang {
 
     /// Finds a language by its tag: `de` and `de-AT` are both German.
     pub fn find(tag: &str) -> Option<Self> {
-        let tag = tag.to_lowercase();
-        // Traditional Chinese is a different script, not a flavour of the simplified one.
-        if tag.starts_with("zh") && ["hant", "tw", "hk", "mo"].iter().any(|t| tag.split('-').any(|part| part == *t)) {
-            return None;
-        }
-        let primary = |t: &str| t.split('-').next().unwrap_or_default().to_lowercase();
-        Self::all()
-            .find(|l| l.tag.to_lowercase() == tag)
-            .or_else(|| Self::all().find(|l| primary(l.tag) == primary(&tag)))
+        barkit::lang::find(&ALL.map(|text| text.tag), tag).map(Self)
     }
 
     /// The first language from the Windows list that BudsBar speaks.
     pub fn system() -> Self {
-        crate::shell::languages().iter().find_map(|tag| Self::find(tag)).unwrap_or(Self::ENGLISH)
+        barkit::lang::preferred(&ALL.map(|text| text.tag)).map_or(Self::ENGLISH, Self)
     }
 }
 
@@ -295,11 +288,6 @@ texts! {
     needs_windows_11_text: Line,
     failed: Line,
     failed_text: Line,
-}
-
-/// Puts values into `{places}` of a text.
-pub fn fill<const N: usize>(text: &str, values: [(&str, &str); N]) -> String {
-    values.iter().fold(text.to_string(), |text, (place, value)| text.replace(&format!("{{{place}}}"), value))
 }
 
 impl Text {

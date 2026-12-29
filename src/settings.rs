@@ -6,6 +6,7 @@ use crate::lang::Lang;
 use crate::models::{Channel, Form, Model};
 use crate::refill::{Inside, Refill};
 use crate::wear::{Mark, Wear};
+use barkit::files;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
@@ -173,7 +174,7 @@ impl Memory {
 
 /// The folder of the program. It keeps nothing anywhere else.
 pub fn home() -> PathBuf {
-    std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("BudsBar")
+    files::home("BudsBar")
 }
 
 #[derive(Clone, Debug)]
@@ -208,12 +209,7 @@ impl Store {
     }
 
     pub fn save(&self) -> bool {
-        if let Some(folder) = self.path.parent() {
-            let _ = std::fs::create_dir_all(folder);
-        }
-        // Through a temporary file: if the PC goes off in the middle of writing, the old one stays intact.
-        let temp = self.path.with_extension("tmp");
-        std::fs::write(&temp, self.serialize()).and_then(|()| std::fs::rename(temp, &self.path)).is_ok()
+        files::write(&self.path, &self.serialize())
     }
 
     /// The memory of these headphones. New ones get an empty one.
