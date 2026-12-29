@@ -1,12 +1,12 @@
 {
-    "version": "0.7.0",
+    "version": "0.7.1",
     "description": "Headphone battery on the Windows 11 taskbar",
     "homepage": "https://github.com/megatocha/BudsBar",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/megatocha/BudsBar/releases/download/v0.7.0/BudsBar.exe",
-            "hash": "852c39afa3b105e87e0b0af310ead8d76c5206d5cbe3115df4c515b3d50e495d"
+            "url": "https://github.com/megatocha/BudsBar/releases/download/v0.7.1/BudsBar.exe",
+            "hash": "44501d2bb81a2b2bf16724c8ab160e78d5f797d28e1cdcee8e86f51d94aa723d"
         }
     },
     "shortcuts": [["BudsBar.exe", "BudsBar"]],
