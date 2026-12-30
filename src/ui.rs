@@ -9,6 +9,7 @@ use crate::models::Form;
 use crate::neighbors::Moves;
 use crate::settings::{Activity, Percents, QUIETEST, SecondLine, Settings, audible};
 use crate::theme::Theme;
+use crate::update::News;
 use crate::view::{Gauge, Kind, Level, Part, Usage, View};
 
 /// The color of the charge. `calm` is used while everything is fine.
@@ -347,6 +348,8 @@ const TITLE: Font = Font::display(26.0);
 const BODY: Font = Font::text(14.0);
 const CAPTION: Font = Font::small(12.0);
 const GLYPH: Font = Font::icon(16.0);
+/// The room for the mark after the version.
+const MARK: f32 = 18.0;
 
 mod glyph {
     pub const SETTINGS: &str = "\u{E713}";
@@ -361,6 +364,10 @@ mod glyph {
     pub const TO_RIGHT: &str = "\u{E72A}";
     pub const TO_TOP: &str = "\u{E74A}";
     pub const TO_BOTTOM: &str = "\u{E74B}";
+    pub const LOOKING: &str = "\u{E895}";
+    pub const LATEST: &str = "\u{E73E}";
+    pub const NO_ANSWER: &str = "\u{E7BA}";
+    pub const RESTART: &str = "\u{E777}";
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -393,7 +400,8 @@ pub enum Action {
     Autostart,
     AutoUpdate,
     HideWhenAway,
-    OpenReleases,
+    /// Looks for a new version of the program.
+    Version,
     /// None follows Windows.
     Language(Option<Lang>),
     CopyReport,
@@ -929,24 +937,44 @@ pub struct Toggles {
 pub struct Notes<'a> {
     /// The report has just got to the clipboard.
     pub copied: bool,
-    /// A newer version that could not be installed by itself.
-    pub newer: Option<&'a str>,
+    /// What is known about a new version.
+    pub news: Option<&'a News>,
     /// The list of activities is open, and how far it has slid out.
     pub list: (bool, f32),
+}
+
+/// The version of the program and a mark that tells what is known about a new one.
+fn version(news: Option<&News>) -> (String, Option<&'static str>) {
+    let now = PROGRAM.version;
+    let mark = match news {
+        None => None,
+        Some(News::Available(newer)) => return (format!("{now} → {newer}"), None),
+        Some(News::Looking) => Some(glyph::LOOKING),
+        Some(News::Latest) => Some(glyph::LATEST),
+        Some(News::Failed) => Some(glyph::NO_ANSWER),
+        Some(News::Installed) => Some(glyph::RESTART),
+    };
+    (now.into(), mark)
+}
+
+/// There is a new version, and a click does something about it.
+fn fresh(news: Option<&News>) -> bool {
+    matches!(news, Some(News::Available(_) | News::Installed))
 }
 
 pub fn settings_page(c: &mut Canvas, sheet: Sheet, s: &Settings, on: Toggles, notes: Notes) -> Vec<Hit> {
     let (lang, t) = (c.lang(), sheet.theme);
     let mut p = Page::new(c, sheet);
     let title = p.header(lang.settings);
-    let (version, ink) = match notes.newer {
-        Some(newer) => (format!("{} → {newer}", PROGRAM.version), t.accent),
-        None => (PROGRAM.version.into(), t.muted),
-    };
+    let ((version, mark), ink) = (version(notes.news), if fresh(notes.news) { t.accent } else { t.muted });
     let width = p.c.measure(&version, CAPTION).ceil();
     let x = title + 10.0;
-    p.button(Rect::new(x - 6.0, 17.0, width + 12.0, 24.0), Action::OpenReleases);
+    let whole = width + if mark.is_some() { MARK } else { 0.0 };
+    p.button(Rect::new(x - 6.0, 17.0, whole + 12.0, 24.0), Action::Version);
     p.c.text(&version, CAPTION, x, 29.0, Align::Left, ink);
+    if let Some(mark) = mark {
+        p.c.text(mark, Font::icon(12.0), x + whole, 29.0, Align::Right, ink);
+    }
     p.icon_button(glyph::LANGUAGE, (RIGHT - 9.0, 28.0), Action::OpenLanguages);
 
     let words = lang.words(s.activity);
@@ -1184,6 +1212,9 @@ mod tests {
             let header = Font::text(15.0).bold();
             check(lang.usage_title, header, whole - 34.0);
             [lang.settings, lang.language].iter().for_each(|text| check(text, header, whole - 70.0));
+            // A newer version takes more room than any mark.
+            let longest = version(Some(&News::Available("10.10.10".into()))).0;
+            check(&longest, CAPTION, whole - 80.0 - gfx.width(lang.settings, header));
             for (label, options) in [
                 (lang.percents, &[lang.show_one, lang.show_both, lang.show_nothing][..]),
                 (lang.position, &[lang.on_the_left, lang.by_the_clock]),

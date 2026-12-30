@@ -14,7 +14,7 @@ Delete the folder, and nothing is left. The version from the Microsoft Store kee
 
 ## What goes out
 
-The version from GitHub asks `api.github.com` about a new release every four hours and downloads it from GitHub when there is one. GitHub sees your IP address and the version of BudsBar, as with any request, and handles them under [its own privacy policy](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement). Turn off "Update automatically" in the settings, and there are no requests at all.
+The version from GitHub asks `api.github.com` about a new release every four hours and downloads it from GitHub when there is one. GitHub sees your IP address and the version of BudsBar, as with any request, and handles them under [its own privacy policy](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement). Turn off "Update automatically" in the settings, and there are no requests until you click the version there yourself: then it asks once.
 
 Versions from the Microsoft Store, winget and Scoop never use the network: updates come from there.
 

@@ -109,11 +109,11 @@ To remove it, turn off "Start with Windows", quit the program from the settings 
 
 ### Updates
 
-BudsBar asks GitHub about a new version every four hours, checks the SHA-256 of the file, replaces itself and restarts when no full-screen game is running and its window is closed. "Update automatically" in the settings turns this off.
+BudsBar asks GitHub about a new version every four hours, checks the SHA-256 of the file, replaces itself and restarts when no full-screen game is running and its window is closed. "Update automatically" in the settings turns this off. A click on the version there looks for a new one at once.
 
 ## Privacy
 
-The only thing BudsBar ever sends is a request to GitHub about a new version. With updates turned off it doesn't use the network at all. It also sends nothing to the headphones, it only listens to what they report by themselves, and it doesn't take them away from your phone.
+The only thing BudsBar ever sends is a request to GitHub about a new version. With updates turned off it uses the network only when you click the version in the settings. It also sends nothing to the headphones, it only listens to what they report by themselves, and it doesn't take them away from your phone.
 
 The settings and the learned drain are in `%APPDATA%\BudsBar\BudsBar.ini`. More in [PRIVACY.md](PRIVACY.md).
 

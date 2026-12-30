@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org). What users will notic
 
 ## Unreleased
 
+- A click on the version in the settings looks for a new one, installs it and restarts BudsBar at once. It used to open the page with the releases.
+- The window is drawn several times faster, and the picture is the same.
 - When the charges of the earbuds are 20% or more apart, each one has its own color: a low left earbud no longer turns a right one with 70% red.
 
 ## 0.7.2 - 2026-12-29

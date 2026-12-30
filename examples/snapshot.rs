@@ -13,6 +13,7 @@ use budsbar::settings::{Activity, Percents, SecondLine, Seen, Settings};
 use budsbar::status::{Placement, Status, Unit};
 use budsbar::theme::Theme;
 use budsbar::ui::{Bar, Fit, Motion, Pointer, Press, Sheet};
+use budsbar::update::News;
 use budsbar::view::{Looks, Waiting};
 use budsbar::wear::{Mark, Wear};
 use budsbar::{shell, ui, view};
@@ -219,6 +220,15 @@ fn main() -> windows::core::Result<()> {
             c.paint(sheet, |c| drop(ui::settings_page(c, page, &settings, toggles, ui::Notes::default())));
             save(&c, &dir, &format!("flyout-settings-volume-{name}-{suffix}"));
         }
+        for (name, news) in
+            [("looking", News::Looking), ("latest", News::Latest), ("silent", News::Failed), ("ready", News::Installed)]
+        {
+            let mut c = flyout(&gfx, ui::TALLEST)?;
+            let page = on(&theme, Pointer::default(), ui::TALLEST);
+            let notes = ui::Notes { news: Some(&news), ..Default::default() };
+            c.paint(sheet, |c| drop(ui::settings_page(c, page, &Settings::default(), toggles, notes)));
+            save(&c, &dir, &format!("flyout-settings-{name}-{suffix}"));
+        }
         for (name, activity, shown) in
             [("", Activity::Episode, 1.0), ("-low", Activity::Trip, 1.0), ("-half", Activity::Podcast, 0.5)]
         {
@@ -271,7 +281,7 @@ fn main() -> windows::core::Result<()> {
     let mut c = flyout(&gfx, ui::TALLEST)?;
     let toggles = ui::Toggles { signal: 1.0, update: Some(0.0), ..Default::default() };
     let page = on(&theme, Pointer { hover: Some(ui::Action::Longer), ..Default::default() }, ui::TALLEST);
-    let notes = ui::Notes { newer: Some("0.5.0"), list: (true, 1.0), ..Default::default() };
+    let notes = ui::Notes { news: Some(&News::Available("0.5.0".into())), list: (true, 1.0), ..Default::default() };
     let settings = Settings { in_time: false, ..Default::default() };
     c.paint(theme.sheet, |c| drop(ui::settings_page(c, page, &settings, toggles, notes)));
     save(&c, &dir, "flyout-settings-contrast");

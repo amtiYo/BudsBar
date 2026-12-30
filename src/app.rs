@@ -838,6 +838,8 @@ impl App {
     fn show_flyout(&mut self, page: Page, activate: bool) {
         let Some(bar) = Taskbar::find() else { return };
         self.taskbar = Some(bar);
+        // The answer of the last time says nothing about now.
+        self.news.take_if(|news| matches!(news, News::Latest | News::Failed));
         self.autostart = STARTUP.enabled();
         self.toggles[1] = Tween::at(self.autostart as u8 as f32);
         (self.page, self.turn, self.settled) = (page, None, false);
@@ -1003,11 +1005,11 @@ impl App {
         let moves = self.moves();
         let [signal, autostart, update, hide] = self.toggles.map(|t| t.value());
         let on = ui::Toggles { signal, autostart, update: self.updater.is_some().then_some(update), hide };
-        let newer = match &self.news {
-            Some(News::Available(version)) => Some(version.as_str()),
-            _ => None,
+        let notes = ui::Notes {
+            copied: self.copied,
+            news: self.news.as_ref(),
+            list: (self.list.target() > 0.5, self.list.value()),
         };
-        let notes = ui::Notes { copied: self.copied, newer, list: (self.list.target() > 0.5, self.list.value()) };
         let name = self.headset.as_ref().map_or("", |h| h.name.as_str());
         let mut hits = Vec::new();
         let theme = self.sheet_theme();
@@ -1142,7 +1144,7 @@ impl App {
                     updater.turn(s.auto_update);
                 }
             }
-            Action::OpenReleases => return shell::open(PCWSTR(PROGRAM.releases().as_ptr())),
+            Action::Version => return self.ask_for_update(),
             Action::HideWhenAway => s.hide_when_away = !s.hide_when_away,
             Action::Language(language) => {
                 s.language = language;
@@ -1232,11 +1234,33 @@ impl App {
         self.flyout_canvas = Some(canvas);
     }
 
+    /// A click on the version. Where the program can't replace itself, the page with the releases has to do.
+    fn ask_for_update(&mut self) {
+        match (&self.updater, &self.news) {
+            (None, _) | (_, Some(News::Available(_))) => shell::open(PCWSTR(PROGRAM.releases().as_ptr())),
+            (_, Some(News::Looking)) => {}
+            (_, Some(News::Installed)) => self.restart_now(),
+            (Some(updater), _) => {
+                self.news = Some(updater.look());
+                self.paint_flyout();
+            }
+        }
+    }
+
+    fn restart_now(&mut self) {
+        self.restart = true;
+        unsafe { PostQuitMessage(0) };
+    }
+
     /// The new version is on the disk. It takes over when nobody will notice that the widget is gone for a moment.
     fn take_over(&mut self) {
         if let Some(news) = self.updater.as_ref().and_then(Updater::news) {
-            self.news = Some(news);
+            let asked = self.news.replace(news) == Some(News::Looking);
             self.paint_flyout();
+            // Whoever has asked waits for it.
+            if asked && self.news == Some(News::Installed) && self.flyout_canvas.is_some() {
+                return self.restart_now();
+            }
         }
         if self.news != Some(News::Installed) {
             return;
@@ -1246,8 +1270,7 @@ impl App {
         if self.flyout_canvas.is_some() || warned || shell::fullscreen_app() {
             unsafe { SetTimer(Some(self.hub), TIMER_UPDATE, UPDATE_MS, None) };
         } else {
-            self.restart = true;
-            unsafe { PostQuitMessage(0) };
+            self.restart_now();
         }
     }
 
