@@ -91,7 +91,8 @@ pub const BRANDS: &[Brand] = &[
     Brand {
         name: "JBL",
         models: &[
-            (&art::JBL_SCREEN, &["JBL Tour Pro 3", "JBL Live Beam 3"]),
+            (&art::JBL_TOUR_PRO, &["JBL Tour Pro 3"]),
+            (&art::JBL_SCREEN, &["JBL Live Beam 3"]),
             (&art::JBL_FLEX, &["JBL Live Flex", "JBL Tune Flex", "JBL Wave Flex", "JBL Vibe Flex"]),
             (&art::JBL_BEAM, &["JBL Tune Beam", "JBL Wave Beam", "JBL Vibe Beam"]),
             (&art::JBL_BUDS, &["JBL Tune Buds"]),

@@ -131,7 +131,7 @@ const OTHERS: &[(&str, &Look, f32)] = &[
     ("jbl live beam", &art::JBL_FLEX, 7.0),
     ("jbl live buds 3", &art::JBL_LIVE_BUDS, 7.0),
     ("jbl live buds", &art::JBL_BUDS, 7.0),
-    ("jbl tour pro 3", &art::JBL_SCREEN, 7.0),
+    ("jbl tour pro 3", &art::JBL_TOUR_PRO, 7.0),
     ("jbl tour pro", &art::JBL_FLEX, 7.0),
     ("jbl tour one", &art::JBL_TOUR_ONE, 35.0),
     ("jbl live", &art::JBL_LIVE, 40.0),
