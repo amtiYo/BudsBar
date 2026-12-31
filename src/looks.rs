@@ -213,6 +213,18 @@ static SLOTS: Figure = figure(
     &[b(9.0, 3.6, 2.0, 2.8, 1.0).cut()],
 );
 
+/// Dime Evo slides into a sleeve under the key ring.
+static SLEEVE: Figure = figure(
+    6.0,
+    &[
+        o(3.0, 2.45, 4.9, 4.9),
+        o(3.0, 2.45, 2.9, 2.9).cut(),
+        b(3.0, 4.4, 2.1, 3.2, 0.6),
+        b(3.0, 11.6, 6.0, 12.8, 0.8),
+        b(3.0, 6.55, 7.0, 0.7, 0.0).cut(),
+    ],
+    &[],
+);
 /// CMF Buds Pro, seen from above.
 static ROUND: Figure = figure(16.0, &[o(8.0, 9.0, 16.0, 16.0)], &[]);
 /// Transparent cover of the realme Buds Air7. The two stems point away from each other.
@@ -567,9 +579,10 @@ looks! {
     DIME = stem("dime", 14.4, &SLOTS,
         &[b(2.94, 8.4, 5.3, 6.6, 2.5).turn(22.0), o(8.4, 6.0, 13.5, 12.6).cut(), o(8.4, 6.0, 11.9, 11.0), b(9.04, 9.0, 7.6, 40.0, 0.0).cut(), b(9.04, 9.0, 6.0, 18.0, 3.0)],
         &[b(9.04, 9.0, 4.1, 15.8, 2.05).cut(), b(9.04, 9.0, 2.7, 14.4, 1.35)]);
-    DIME_EVO = stem("dime-evo", 15.0, &UPRIGHT,
-        &[b(2.94, 8.4, 5.3, 6.6, 2.5).turn(22.0), o(8.44, 6.6, 14.8, 14.8).cut(), o(8.44, 6.6, 13.2, 13.2), b(9.04, 9.0, 7.6, 40.0, 0.0).cut(), b(9.04, 9.0, 6.0, 18.0, 3.0)],
-        &[o(9.04, 13.6, 1.4, 1.4).cut()]);
+    DIME_EVO = stem("dime-evo", 14.6, &SLEEVE,
+        &[b(2.94, 8.4, 5.3, 6.6, 2.5).turn(22.0), o(8.7, 6.0, 13.4, 13.4).cut(), o(8.7, 6.0, 11.8, 11.8),
+          b(8.7, 9.0, 8.0, 19.6, 4.0).cut(), b(8.7, 9.0, 6.4, 18.0, 3.2)],
+        &[o(8.7, 13.6, 1.4, 1.4).cut()]);
 
     // ------------------------------------------------------------ Huawei, Xiaomi, OnePlus, OPPO, EarFun
     FREEBUDS_PRO = stem("freebuds-pro", 12.4, &POCKET,
