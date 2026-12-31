@@ -10,6 +10,7 @@ cargo clippy --all-targets          # must print no warnings
 cargo test --lib                    # a second or two; tests marked `ignored` need Bluetooth or the network
 cargo run --example snapshot -- <folder> [en|ru|...]    # every state of the interface as PNG files
 cargo run --example looks -- <folder> [name]            # drawn models on a sheet, large and as on the taskbar
+python3 examples/looks.py <folder> [name] [--before <commit>]   # the same sheet on a Mac or Linux, where cargo can't build this
 cargo run --release --example looks                     # docs/headphones.md in three languages and its pictures
 cargo run --example demo -- "Galaxy Buds2 Pro" 82 81 worn   # the real program with fake headphones
 ./build.ps1                         # tests and dist\BudsBar.exe
