@@ -65,6 +65,11 @@ To draw it yourself, add the shape to `src/looks.rs`, the name to `src/models.rs
     cargo run --example looks -- pictures liberty
     cargo run --release --example looks
 
+The program and its tests need Windows. To draw on a Mac or Linux, use the same sheet in Python 3. It also compares your pictures with the ones before and checks that they fill the cell; GitHub runs the tests when you open a pull request:
+
+    python3 examples/looks.py pictures liberty
+    python3 examples/looks.py changes --before origin/main
+
 No logos in the pictures, and say in the pull request which photos you drew from.
 
 ### The model itself
