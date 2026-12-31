@@ -14,7 +14,7 @@ use budsbar::status::{Placement, Status, Unit};
 use budsbar::theme::Theme;
 use budsbar::ui::{Bar, Fit, Motion, Pointer, Press, Sheet};
 use budsbar::update::News;
-use budsbar::view::{Looks, Waiting};
+use budsbar::view::Waiting;
 use budsbar::wear::{Mark, Wear};
 use budsbar::{shell, ui, view};
 use shared::save;
@@ -75,7 +75,7 @@ fn main() -> windows::core::Result<()> {
                 let forecast = Forecast::new(model.hours, Default::default());
                 let v = view::build(&view::Input {
                     lang,
-                    looks: Looks { form: model.form, case: model.case },
+                    look: model.look,
                     waiting: *waiting,
                     status: status.as_ref(),
                     estimate: status.as_ref().and_then(|s| forecast.estimate(s, 900.0)),
@@ -169,7 +169,7 @@ fn main() -> windows::core::Result<()> {
             let status = if model_name == MINE { Status::pair(worn(82), worn(81), None) } else { Status::whole(70) };
             let v = view::build(&view::Input {
                 lang,
-                looks: Looks { form: model.form, case: model.case },
+                look: model.look,
                 waiting: Waiting::Away,
                 status: Some(&status),
                 estimate: forecast.estimate(&status, 0.0),
@@ -255,7 +255,7 @@ fn main() -> windows::core::Result<()> {
     let settings = Settings::default();
     let input = view::Input {
         lang,
-        looks: Looks { form: model.form, case: model.case },
+        look: model.look,
         waiting: Waiting::Away,
         status: Some(&status),
         estimate: forecast.estimate(&status, 0.0),

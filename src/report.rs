@@ -34,7 +34,9 @@ pub fn write(f: &Facts) -> String {
     line("Windows", &f.windows.to_string());
     line("Bluetooth", if f.adapter { "on" } else { "no adapter" });
     match f.headset {
-        Some(h) => line("Headphones", &format!("{} ({}, {})", h.name, form(h.model.form), channel(h.model.channel))),
+        Some(h) => {
+            line("Headphones", &format!("{} ({}, {})", h.name, form(h.model.look.form), channel(h.model.channel)))
+        }
         None => line("Headphones", "not found"),
     }
     for d in &f.devices {

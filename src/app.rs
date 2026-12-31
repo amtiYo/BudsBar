@@ -7,7 +7,7 @@ use crate::gfx::{Canvas, Color, Gfx};
 use crate::history::History;
 use crate::lang::{Lang, Speaks};
 use crate::link::{self, Event, Headset, Notify, Source};
-use crate::models::{CaseShape, Form};
+use crate::looks::{Look, OVER_EAR};
 use crate::neighbors::{self, Button, Guest, Moves, Neighbors, Rank, Watch};
 use crate::radio::{self, RadioEvent, RadioWatch};
 use crate::report;
@@ -20,7 +20,7 @@ use crate::theme::Theme;
 use crate::turn::{self, Turn, Way};
 use crate::ui::{self, Action, Bar, Fit, Glow, Hit, Morph, Motion, Pointer, Press, Slide};
 use crate::update::{self, News, Updater};
-use crate::view::{self, Alarm, Level, Looks, View, Waiting};
+use crate::view::{self, Alarm, Level, View, Waiting};
 use crate::{PROGRAM, bluetooth};
 use std::cell::RefCell;
 use std::sync::atomic::Ordering;
@@ -311,7 +311,7 @@ pub fn run(
         let forecast = store.latest().map_or_else(Forecast::default, |m| Forecast::new(m.hours, m.curves.clone()));
         let view = view::build(&view::Input {
             lang,
-            looks: looks(None, &store),
+            look: look_of(None, &store),
             waiting: Waiting::Away,
             status: None,
             estimate: None,
@@ -537,7 +537,7 @@ impl App {
         let refilled = memory.and_then(|m| m.refill.estimate(m.case, now));
         view::build(&view::Input {
             lang: self.gfx.lang(),
-            looks: looks(self.headset.as_ref(), &self.store),
+            look: look_of(self.headset.as_ref(), &self.store),
             waiting: self.waiting,
             status: self.status.as_ref(),
             estimate,
@@ -580,7 +580,7 @@ impl App {
     /// The new state comes in place of the old one, or of what was seen halfway.
     fn change_view(&mut self, view: View) {
         // The clock in the window may go on, nobody sees it while it is closed.
-        let widget = |v: &View| (v.level, v.levels, v.form, v.buds, v.first.clone(), v.second.clone(), v.percent);
+        let widget = |v: &View| (v.level, v.levels, v.look, v.buds, v.first.clone(), v.second.clone(), v.percent);
         if self.flyout_canvas.is_some() || widget(&view) != widget(&self.view) {
             let done = self.change.value();
             self.widget_slot[0] = self.widget_drawn(done);
@@ -1362,11 +1362,8 @@ impl App {
 }
 
 /// Which headphones to draw: the connected ones, or else the last known.
-fn looks(headset: Option<&Headset>, store: &Store) -> Looks {
-    match headset {
-        Some(headset) => Looks { form: headset.model.form, case: headset.model.case },
-        None => Looks { form: store.latest().map_or(Form::OverEar, |m| m.form), case: CaseShape::Pocket },
-    }
+fn look_of(headset: Option<&Headset>, store: &Store) -> &'static Look {
+    headset.map(|h| h.model.look).or_else(|| store.latest().map(|m| m.look)).unwrap_or(&OVER_EAR)
 }
 
 /// The taskbar as the drawing code sees it: no coordinates, units that don't depend on the scale.

@@ -66,6 +66,17 @@
   </picture>
 </p>
 
+## У каждой модели своя иконка
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/headphones/all-dark.png">
+    <img src="docs/images/headphones/all-light.png" width="840" alt="24 модели из тех, что рисует BudsBar, от Galaxy Buds2 Pro до BlackShark V2 Pro">
+  </picture>
+</p>
+
+BudsBar рисует именно твои наушники и их кейс, а не просто какие-то вкладыши. Иконки нарисованы вручную по фото настоящих моделей. [Найди свою в списке из 155](docs/headphones.ru.md). Если её там нет, [пришли фото](CONTRIBUTING.md#a-picture-of-your-headphones) (инструкция на английском), и она появится.
+
 ## Какие наушники подходят
 
 | Наушники | Что видно | Откуда |

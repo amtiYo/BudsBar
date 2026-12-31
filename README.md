@@ -66,6 +66,17 @@
   </picture>
 </p>
 
+## Every model has its own picture
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/headphones/all-dark.png">
+    <img src="docs/images/headphones/all-light.png" width="840" alt="24 of the models BudsBar draws, from Galaxy Buds2 Pro to BlackShark V2 Pro">
+  </picture>
+</p>
+
+BudsBar draws your own headphones and their case, not just some earbuds. The pictures are made by hand after photos of the real models. [Find yours in the list of 155](docs/headphones.md). If it isn't there, [send photos](CONTRIBUTING.md#a-picture-of-your-headphones), and it will be added.
+
 ## Which headphones work
 
 | Headphones | What is visible | Where from |

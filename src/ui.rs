@@ -5,7 +5,7 @@ use crate::forecast::BANDS;
 use crate::gfx::{Align, Canvas, Color, Font, Gfx, Rect};
 use crate::icons::{self, Fill};
 use crate::lang::{Lang, Speaks, fill};
-use crate::models::Form;
+use crate::looks::Look;
 use crate::neighbors::Moves;
 use crate::settings::{Activity, Percents, QUIETEST, SecondLine, Settings, audible};
 use crate::theme::Theme;
@@ -109,7 +109,7 @@ fn headset(
     m: Morph,
     t: &Theme,
     colors: [[Color; 2]; 2],
-    place: impl Fn(&Canvas, Form) -> ((f32, f32), f32),
+    place: impl Fn(&Canvas, &Look) -> ((f32, f32), f32),
 ) {
     let both = m.both();
     let fills: [[Fill; 2]; 2] = std::array::from_fn(|i| {
@@ -118,18 +118,18 @@ fn headset(
             Fill { level, color: if active { colors[i][side] } else { t.faint }, empty: t.faint }
         })
     });
-    if both[0].form == both[1].form {
+    if both[0].look == both[1].look {
         let fill = |i: usize| Fill {
             level: m.mix([fills[0][i].level, fills[1][i].level]),
             color: fills[0][i].color.mix(fills[1][i].color, m.done),
             empty: t.faint,
         };
-        let (at, k) = place(c, m.to.form);
-        icons::whole(c, m.to.form, at, k, [fill(0), fill(1)]);
+        let (at, k) = place(c, m.to.look);
+        icons::whole(c, m.to.look, at, k, [fill(0), fill(1)]);
     } else {
         exchange(c, m.done, |c, i| {
-            let (at, k) = place(c, both[i].form);
-            icons::whole(c, both[i].form, at, k, fills[i]);
+            let (at, k) = place(c, both[i].look);
+            icons::whole(c, both[i].look, at, k, fills[i]);
         });
     }
 }
@@ -140,14 +140,16 @@ const PERCENT: Font = Font::text(14.0).bold();
 const SECOND: Font = Font::small(11.0);
 const PAD: f32 = 9.0;
 const GAP: f32 = 8.0;
-/// Earbuds without stems are wider than the rest, so on the taskbar they are a bit smaller.
-fn icon_scale(form: Form) -> f32 {
-    if form == Form::Bean { 0.9 } else { 1.0 }
+/// A pair of wide earbuds is made a bit smaller on the taskbar, so that no model takes more room than this.
+const WIDEST: f32 = 29.52;
+
+fn icon_scale(look: &Look) -> f32 {
+    (WIDEST / icons::whole_width(look)).min(1.0)
 }
 
-fn icon_size(form: Form) -> (f32, f32) {
-    let k = icon_scale(form);
-    ((icons::whole_width(form) * k).ceil(), icons::HEIGHT * k)
+fn icon_size(look: &Look) -> (f32, f32) {
+    let k = icon_scale(look);
+    ((icons::whole_width(look) * k).ceil(), icons::HEIGHT * k)
 }
 
 /// Two lines don't fit below this: the taskbar can be made thin in Windows 11.
@@ -197,7 +199,7 @@ fn length(gfx: &Gfx, v: &View, bar: Bar, fit: Fit) -> f32 {
         let text = percent.map_or(0.0, |_| 4.0 + 17.0) + second.map_or(0.0, |_| 14.0);
         return 2.0 * PAD + icons::HEIGHT + text;
     }
-    let icon = 2.0 * PAD + icon_size(v.form).0;
+    let icon = 2.0 * PAD + icon_size(v.look).0;
     let Some(percent) = percent else { return icon };
     // Room for two wide digits, so that the widget doesn't twitch on every percent.
     let first = gfx.width(&percent, PERCENT).max(gfx.width(&gfx.lang().percent(88), PERCENT));
@@ -236,8 +238,8 @@ pub fn widget<'a>(c: &mut Canvas, m: impl Into<Morph<'a>>, t: &Theme, bar: Bar, 
     let fills = m
         .both()
         .map(|v| v.levels.map(|level| if level == Level::Away { t.good_fill } else { level_fill(t, level, t.text) }));
-    headset(c, m, t, fills, |c, form| {
-        let (icon, k) = (icon_size(form), icon_scale(form));
+    headset(c, m, t, fills, |c, look| {
+        let (icon, k) = (icon_size(look), icon_scale(look));
         let at = match bar.vertical {
             true => (c.snap(w / 2.0 - icon.0 / 2.0), c.snap(PAD + (icons::HEIGHT - icon.1) / 2.0)),
             false => (PAD, c.snap((h - icon.1) / 2.0)),
@@ -247,7 +249,7 @@ pub fn widget<'a>(c: &mut Canvas, m: impl Into<Morph<'a>>, t: &Theme, bar: Bar, 
 
     let both = m.both().map(|v| lines(c.gfx(), v, bar, fit));
     let shape = |i: usize| (both[i].0.is_some(), both[i].1.is_some());
-    let icon = m.mix(m.both().map(|v| icon_size(v.form).0));
+    let icon = m.mix(m.both().map(|v| icon_size(v.look).0));
     let place = Place { bar, start: PAD + icon + GAP };
     if shape(0) == shape(1) {
         labels(c, t, m, &both, place);
@@ -739,7 +741,7 @@ fn charge(c: &mut Canvas, t: &Theme, m: Morph, name: &str) {
     let both = m.both();
     let (titles, details) = (both.map(|v| v.title.as_str()), both.map(|v| v.detail.as_str()));
     let [Some(old), Some(new)] = both.map(|v| v.gauge) else {
-        headset(c, m, t, [[t.good_fill; 2]; 2], |_, form| ((MID - icons::whole_width(form) * 1.25, 66.0), 2.5));
+        headset(c, m, t, [[t.good_fill; 2]; 2], |_, look| ((MID - icons::whole_width(look) * 1.25, 66.0), 2.5));
         words(c, titles, m.done, [Font::display(20.0); 2], (MID, 148.0), Align::Center, [t.text; 2]);
         words(c, details, m.done, [BODY; 2], (MID, 176.0), Align::Center, [t.muted; 2]);
         return;
@@ -761,7 +763,7 @@ fn charge(c: &mut Canvas, t: &Theme, m: Morph, name: &str) {
     }
 
     let kinds = |v: &View| v.parts.iter().map(|p| p.kind).collect::<Vec<_>>();
-    if kinds(both[0]) == kinds(both[1]) && both[0].form == both[1].form {
+    if kinds(both[0]) == kinds(both[1]) && both[0].look == both[1].look {
         parts(c, t, m);
     } else {
         exchange(c, m.done, |c, i| parts(c, t, both[i].into()));
@@ -776,7 +778,7 @@ fn parts(c: &mut Canvas, t: &Theme, m: Morph) {
         let level = match part.kind {
             _ if part.charging => return t.good_fill,
             // The case is here for reference, the headphones are what matters.
-            Kind::Case(_) => return t.muted,
+            Kind::Case => return t.muted,
             Kind::Left => v.levels[0],
             Kind::Right => v.levels[1],
             Kind::Whole => v.level,
@@ -796,11 +798,11 @@ fn parts(c: &mut Canvas, t: &Theme, m: Morph) {
 fn item(c: &mut Canvas, t: &Theme, m: Morph, pair: [&Part; 2], fill: Fill, x: f32) {
     const TOP: f32 = 135.0;
     const K: f32 = 2.4;
-    let form = m.to.form;
+    let look = m.to.look;
     match pair[1].kind {
-        Kind::Case(shape) => icons::case(c, shape, x, TOP, K, fill),
-        Kind::Whole => icons::whole(c, form, (x - icons::whole_width(form) * K / 2.0, TOP), K, [fill; 2]),
-        side => icons::bud(c, form, side == Kind::Right, (x - icons::width(form) * K / 2.0, TOP), K, fill),
+        Kind::Case => icons::case(c, look, x, TOP, K, fill),
+        Kind::Whole => icons::whole(c, look, (x - icons::whole_width(look) * K / 2.0, TOP), K, [fill; 2]),
+        side => icons::bud(c, look, side == Kind::Right, (x - icons::width(look) * K / 2.0, TOP), K, fill),
     }
     let [old, new] = pair.map(|part| part.percent.map_or("–".into(), |p| c.lang().percent(p)));
     let font = Font::text(15.0).bold();

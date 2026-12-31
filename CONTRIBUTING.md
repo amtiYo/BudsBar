@@ -31,7 +31,45 @@ To fix one, edit the file. To add one, copy `en.rs`, translate it and list it in
 
 If your model works, say so [in an issue](https://github.com/megatocha/BudsBar/issues/new?template=headphones.yml): so far only Buds2 Pro have been tested. If it doesn't, attach the text from "Copy report" in the settings.
 
-A model that is shown with a wrong shape or battery life is one line in `src/models.rs`. A brand with its own protocol is a new file in `src/sources`: it takes bytes and returns `Status`, and it needs a test with a recorded frame. Remove serial numbers and addresses from it.
+### A picture of your headphones
+
+[docs/headphones.md](docs/headphones.md) lists the models that have a picture of their own. If yours is not there, or its picture doesn't look like it, [send photos](https://github.com/megatocha/BudsBar/issues/new?template=picture.yml) and it will be drawn and added. You don't need to draw or program anything.
+
+What to write:
+
+- the full name of the model with its generation, as on the box: "Soundcore Liberty 4 NC", not "Soundcore";
+- the name Windows shows in Settings, Bluetooth & devices: BudsBar recognizes the model by it. If your own name is in it, leave that part out.
+
+What to photograph:
+
+| Earbuds | Over-ear headphones |
+| --- | --- |
+| The left one from the outside, the side others see when it is in the ear | From the front, standing or hanging, the way they look on a head |
+| The left one from the inside, the side with the tip | The left cup from the outside |
+| The left one from the front and from the back | From the side, so that the joint with the headband is seen |
+| Both next to each other | Folded, if they fold |
+| The case from the front, closed, and from above, open with the earbuds in it | The microphone, if it is on a boom |
+
+How to photograph, so that the shape can be copied:
+
+- one thing in a photo, sharp, and large enough to take most of the frame;
+- the camera straight in front of it, not at an angle, from about half a meter with a 2× zoom: up close a phone makes the near parts too big;
+- a plain background of another color: white paper under black headphones, something dark under white ones;
+- daylight without direct sun and without flash, or glossy plastic turns into one bright spot;
+- the original files, not screenshots and not pictures sent through a messenger, which makes them small.
+
+Take the photos yourself, pictures from shops and reviews belong to somebody else. Look for a serial number before you send them: it is often printed inside the lid of the case or on the earbud, cover it with a piece of tape. The photos stay in the issue, only the drawing gets into the program.
+
+To draw it yourself, add the shape to `src/looks.rs`, the name to `src/models.rs` and to the list in `src/catalog.rs`. This makes a sheet with your picture, large and as small as on the taskbar, and without the folder it updates the list in `docs`:
+
+    cargo run --example looks -- pictures liberty
+    cargo run --release --example looks
+
+No logos in the pictures, and say in the pull request which photos you drew from.
+
+### The model itself
+
+A model that is shown with a wrong battery life is one line in `src/models.rs`. A brand with its own protocol is a new file in `src/sources`: it takes bytes and returns `Status`, and it needs a test with a recorded frame. Remove serial numbers and addresses from it.
 
 ## Checking the forecast
 

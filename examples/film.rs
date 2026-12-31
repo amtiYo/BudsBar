@@ -16,7 +16,7 @@ use budsbar::status::{LEFT, Placement, RIGHT, Status, Unit};
 use budsbar::theme::Theme;
 use budsbar::turn::{self, Place, Way};
 use budsbar::ui::{self, Action, Bar, Fit, Glow, Hit, Morph, Motion, Notes, Pointer, Press, Sheet, Slide, Toggles};
-use budsbar::view::{self, Looks, View, Waiting};
+use budsbar::view::{self, View, Waiting};
 use budsbar::wear::{Mark, Wear};
 use shared::Picture;
 use std::io::Write;
@@ -200,7 +200,7 @@ impl<W: Write> Film<W> {
             wear: Wear { marks: vec![mark(680, [300.0, 300.0, 1500.0]), mark(692, [264.0, 285.0, 1390.0])] },
             view: view::build(&view::Input {
                 lang,
-                looks: Looks { form: model.form, case: model.case },
+                look: model.look,
                 waiting: Waiting::Away,
                 status: None,
                 estimate: None,
@@ -497,7 +497,7 @@ impl<W: Write> Film<W> {
         let model = recognize(self.name, 0, None).unwrap();
         let view = view::build(&view::Input {
             lang: self.gfx.lang(),
-            looks: Looks { form: model.form, case: model.case },
+            look: model.look,
             waiting: Waiting::Away,
             status: self.status.as_ref(),
             estimate: self.status.as_ref().and_then(|s| self.forecast.estimate(s, 0.0)),

@@ -12,11 +12,13 @@ pub const PROGRAM: update::Program = update::Program {
 };
 
 pub mod app;
+pub mod catalog;
 pub mod forecast;
 pub mod history;
 pub mod icons;
 pub mod lang;
 pub mod link;
+pub mod looks;
 pub mod models;
 pub mod refill;
 pub mod report;

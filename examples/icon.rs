@@ -5,7 +5,7 @@ mod shared;
 
 use budsbar::gfx::{Canvas, Color, Gfx, Rect};
 use budsbar::icons::{self, Fill};
-use budsbar::models::Form;
+use budsbar::looks::BUDS2_PRO;
 use shared::save;
 use windows::core::Result;
 
@@ -71,8 +71,8 @@ fn tile(gfx: &Gfx, size: i32) -> Result<Canvas> {
 fn earbud(c: &mut Canvas, at: (f32, f32), k: f32) {
     let fill = Fill { level: 1.0, color: Color::hex(0xFFFFFF, 1.0), empty: Color::hex(0xFFFFFF, 0.45) };
     let unit = 15.6 / icons::HEIGHT;
-    let left = (24.0 - icons::width(Form::Bean) * unit) / 2.0;
-    icons::bud(c, Form::Bean, false, (at.0 + left * k, at.1 + 4.2 * k), unit * k, fill);
+    let left = (24.0 - icons::width(&BUDS2_PRO) * unit) / 2.0;
+    icons::bud(c, &BUDS2_PRO, false, (at.0 + left * k, at.1 + 4.2 * k), unit * k, fill);
 }
 
 /// A picture inside an ico: bitmap header, rows from the bottom up and an empty mask.

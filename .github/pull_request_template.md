@@ -3,6 +3,7 @@
 ## How it was checked
 
 <!-- Interface: before and after pictures from `cargo run --example snapshot`.
+     A picture of headphones: the sheet from `cargo run --example looks -- pictures <name>` and the photos it follows.
      Headphones: the model, or "not tested on a real pair". -->
 
 - [ ] `cargo fmt`, `cargo clippy --all-targets`, `cargo test --lib`

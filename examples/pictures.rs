@@ -12,7 +12,7 @@ use budsbar::settings::{Activity, Percents, Settings, parse_curve};
 use budsbar::status::{Placement, Status, Unit};
 use budsbar::theme::Theme;
 use budsbar::ui::{self, Bar, Fit, Motion, Notes, Pointer, Press, Sheet, Toggles};
-use budsbar::view::{self, Looks, View, Waiting};
+use budsbar::view::{self, View, Waiting};
 use shared::Picture;
 use std::path::PathBuf;
 use windows::core::Result;
@@ -73,7 +73,7 @@ impl Set {
         let forecast = Forecast::new(model.hours, [LEFT, RIGHT, ""].map(parse_curve));
         view::build(&view::Input {
             lang: self.gfx.lang(),
-            looks: Looks { form: model.form, case: model.case },
+            look: model.look,
             waiting: Waiting::Away,
             status: Some(&status),
             estimate: forecast.estimate(&status, 0.0),

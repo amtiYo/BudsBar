@@ -4,6 +4,9 @@ Versions follow [Semantic Versioning](https://semver.org). What users will notic
 
 ## Unreleased
 
+- 155 popular models have a picture of their own on the taskbar and in the window, and so do their cases: Galaxy Buds, AirPods, Beats, Sony, Pixel Buds, Nothing, JBL, Bose, Sennheiser, Marshall, Soundcore, Huawei, Shokz, gaming headsets and others. [The whole list](docs/headphones.md). They follow photos and have not been compared with the real headphones, except Galaxy Buds2 Pro.
+- The common picture of earbuds with stems has changed: it now has a tip, and the stems stand closer to the middle.
+
 ## 0.7.3 - 2026-12-30
 
 - A click on the version in the settings looks for a new one, installs it and restarts BudsBar at once. It used to open the page with the releases.

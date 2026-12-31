@@ -2,7 +2,8 @@
 
 use crate::forecast::{BANDS, Curve, Estimate, Forecast, Stretch};
 use crate::lang::{Lang, fill};
-use crate::models::{CaseShape, Form};
+use crate::looks::Look;
+use crate::models::Form;
 use crate::refill::Refilled;
 use crate::settings::{Percents, SecondLine, Seen, Settings};
 use crate::status::{Charge, LEFT, Placement, RIGHT, Status, Unit, WHOLE};
@@ -29,14 +30,7 @@ pub enum Kind {
     Right,
     /// Over-ear headphones, or a pair that only reports one common charge.
     Whole,
-    Case(CaseShape),
-}
-
-/// What these headphones and their case look like.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Looks {
-    pub form: Form,
-    pub case: CaseShape,
+    Case,
 }
 
 /// What is going on while the charge is unknown.
@@ -88,7 +82,8 @@ pub struct View {
     pub level: Level,
     /// Of the left and the right one. They differ from `level` only when the charges are far apart.
     pub levels: [Level; 2],
-    pub form: Form,
+    /// What these headphones and their case look like.
+    pub look: &'static Look,
     /// Charge of the left and the right one from 0 to 1, and whether the earbud counts in the forecast.
     pub buds: [(f32, bool); 2],
     pub percent: Option<u8>,
@@ -239,7 +234,7 @@ impl Doing {
 
 pub struct Input<'a> {
     pub lang: Lang,
-    pub looks: Looks,
+    pub look: &'static Look,
     pub waiting: Waiting,
     pub status: Option<&'a Status>,
     pub estimate: Option<Estimate>,
@@ -299,7 +294,7 @@ pub fn build(input: &Input) -> View {
     View {
         level,
         levels,
-        form: input.looks.form,
+        look: input.look,
         buds: [LEFT, RIGHT].map(|side| {
             let u = units[side];
             let counts = u.worn() || !any_worn && levels[side] != Level::Resting;
@@ -393,7 +388,7 @@ fn waiting(input: &Input) -> View {
     View {
         level: Level::Away,
         levels: [Level::Away; 2],
-        form: input.looks.form,
+        look: input.look,
         buds: [(0.0, false); 2],
         percent: None,
         worn: false,
@@ -526,9 +521,14 @@ fn parts(status: &Status, input: &Input) -> Vec<Part> {
         Charge::Pair([left, right]) => vec![part(Kind::Left, left), part(Kind::Right, right)],
         Charge::Whole(unit) => vec![part(Kind::Whole, unit)],
     };
-    if input.looks.form != Form::OverEar && input.case.is_some() {
-        let kind = Kind::Case(input.looks.case);
-        parts.push(Part { kind, percent: input.case, caption: input.lang.case, charging: false, idle: false });
+    if input.look.form != Form::OverEar && input.case.is_some() {
+        parts.push(Part {
+            kind: Kind::Case,
+            percent: input.case,
+            caption: input.lang.case,
+            charging: false,
+            idle: false,
+        });
     }
     parts
 }
@@ -565,7 +565,7 @@ mod tests {
     use crate::forecast::Band;
     use crate::wear::Mark;
 
-    const LOOKS: Looks = Looks { form: Form::Bean, case: CaseShape::Square };
+    use crate::looks::{BUDS2_PRO, OVER_EAR};
 
     fn bud(percent: u8) -> Unit {
         Unit { percent, placement: Placement::Worn, charging: false }
@@ -575,14 +575,14 @@ mod tests {
         format!("{:02}:{:02}", minutes / 60, minutes % 60)
     }
 
-    fn show_in(lang: Lang, status: &Status, forecast: &Forecast, looks: Looks) -> View {
-        show_with(lang, status, forecast, looks, &Settings { in_time: false, ..Default::default() })
+    fn show_in(lang: Lang, status: &Status, forecast: &Forecast, look: &'static Look) -> View {
+        show_with(lang, status, forecast, look, &Settings { in_time: false, ..Default::default() })
     }
 
-    fn show_with(lang: Lang, status: &Status, forecast: &Forecast, looks: Looks, settings: &Settings) -> View {
+    fn show_with(lang: Lang, status: &Status, forecast: &Forecast, look: &'static Look, settings: &Settings) -> View {
         build(&Input {
             lang,
-            looks,
+            look,
             waiting: Waiting::Away,
             status: Some(status),
             estimate: forecast.estimate(status, 0.0),
@@ -598,18 +598,17 @@ mod tests {
         })
     }
 
-    fn show(status: &Status, forecast: &Forecast, looks: Looks) -> View {
-        show_in(Lang::ENGLISH, status, forecast, looks)
+    fn show(status: &Status, forecast: &Forecast, look: &'static Look) -> View {
+        show_in(Lang::ENGLISH, status, forecast, look)
     }
 
     fn view(left: Unit, right: Unit) -> View {
-        show(&Status::pair(left, right, None), &Forecast::default(), LOOKS)
+        show(&Status::pair(left, right, None), &Forecast::default(), &BUDS2_PRO)
     }
 
     #[test]
     fn full_size_headphones_have_one_battery() {
-        let looks = Looks { form: Form::OverEar, case: CaseShape::Pocket };
-        let v = show(&Status::whole(80), &Forecast::new(30.0, Default::default()), looks);
+        let v = show(&Status::whole(80), &Forecast::new(30.0, Default::default()), &OVER_EAR);
         assert_eq!((v.level, v.percent, v.title.as_str()), (Level::Good, Some(80), "Enough for 36 games"));
         assert_eq!((v.detail.as_str(), v.footer.as_str()), ("About 24 h left", "Drain: about 3.3% per hour"));
         assert_eq!(v.parts.iter().map(|p| p.kind).collect::<Vec<_>>(), [Kind::Whole], "they have no case");
@@ -628,7 +627,7 @@ mod tests {
     #[test]
     fn counts_in_time() {
         let forecast = Forecast::default();
-        let show = |status: &Status| show_with(Lang::ENGLISH, status, &forecast, LOOKS, &Settings::default());
+        let show = |status: &Status| show_with(Lang::ENGLISH, status, &forecast, &BUDS2_PRO, &Settings::default());
         let say = |status: &Status| {
             let v = show(status);
             (v.level, v.title, v.detail, v.second.unwrap_or_default())
@@ -657,7 +656,7 @@ mod tests {
     fn widget_shows_the_chosen_percentages() {
         let show = |status: &Status, percents| {
             let settings = Settings { percents, ..Default::default() };
-            let v = show_with(Lang::ENGLISH, status, &Forecast::default(), LOOKS, &settings);
+            let v = show_with(Lang::ENGLISH, status, &Forecast::default(), &BUDS2_PRO, &settings);
             (v.first, v.percent)
         };
         let pair = Status::pair(bud(61), bud(90), None);
@@ -679,7 +678,7 @@ mod tests {
             let settings = Settings { percents, second_line, ..Default::default() };
             let away = Input {
                 lang: Lang::ENGLISH,
-                looks: LOOKS,
+                look: &BUDS2_PRO,
                 waiting: Waiting::Away,
                 status: None,
                 estimate: None,
@@ -711,7 +710,7 @@ mod tests {
     fn every_language_builds_whole_sentences() {
         let status = Status::pair(bud(61), bud(90), None);
         let say = |tag| {
-            let v = show_in(Lang::find(tag).unwrap(), &status, &Forecast::default(), LOOKS);
+            let v = show_in(Lang::find(tag).unwrap(), &status, &Forecast::default(), &BUDS2_PRO);
             [v.title, v.detail, v.footer]
         };
         assert_eq!(
@@ -727,10 +726,10 @@ mod tests {
             ["Reicht für 4 Spiele", "Noch etwa 3 Std. 3 Min., bis 19:23", "Verbrauch etwa 20\u{a0}% pro Stunde"]
         );
         for lang in Lang::all() {
-            let v = show_in(lang, &status, &Forecast::default(), LOOKS);
+            let v = show_in(lang, &status, &Forecast::default(), &BUDS2_PRO);
             let texts = [v.title, v.detail, v.footer, v.second.unwrap(), Usage::range(Some(3), lang)];
             assert!(texts.iter().all(|t| !t.contains(['{', '}'])), "{}: {texts:?}", lang.tag);
-            let v = show_with(lang, &status, &Forecast::default(), LOOKS, &Settings::default());
+            let v = show_with(lang, &status, &Forecast::default(), &BUDS2_PRO, &Settings::default());
             let texts = [v.title, v.detail, v.second.unwrap()];
             assert!(texts.iter().all(|t| !t.contains(['{', '}'])), "{}: {texts:?}", lang.tag);
         }
@@ -748,13 +747,13 @@ mod tests {
         let mut previous = 0.0;
         for percent in 1..=100 {
             let status = Status::pair(bud(percent), bud(percent), None);
-            let gauge = show(&status, &forecast, LOOKS).gauge.unwrap();
+            let gauge = show(&status, &forecast, &BUDS2_PRO).gauge.unwrap();
             let minutes = forecast.estimate(&status, 0.0).unwrap().minutes;
             assert_eq!(gauge.left as u32, Forecast::matches(minutes, 40.0).min(gauge.cells), "{percent}%");
             assert!(gauge.left >= previous && gauge.left <= gauge.cells as f32, "{percent}%");
             previous = gauge.left;
         }
-        let full = show(&Status::pair(bud(100), bud(100), None), &forecast, LOOKS).gauge.unwrap();
+        let full = show(&Status::pair(bud(100), bud(100), None), &forecast, &BUDS2_PRO).gauge.unwrap();
         assert_eq!(full.left, full.cells as f32, "a full charge fills the whole bar");
     }
 
@@ -840,7 +839,7 @@ mod tests {
             let estimate = Estimate { percent: 50, minutes, rate: 25.0, trusted: true, side: 0 };
             build(&Input {
                 lang: Lang::ENGLISH,
-                looks: LOOKS,
+                look: &BUDS2_PRO,
                 waiting: Waiting::Away,
                 status: Some(&status),
                 estimate: Some(estimate),
@@ -891,7 +890,7 @@ mod tests {
     fn usage_adds_up_to_the_forecast() {
         const EN: Lang = Lang::ENGLISH;
         let mut forecast = Forecast::default();
-        let usage = |f: &Forecast| show(&Status::pair(bud(80), bud(80), None), f, LOOKS).usage.unwrap();
+        let usage = |f: &Forecast| show(&Status::pair(bud(80), bud(80), None), f, &BUDS2_PRO).usage.unwrap();
         let fresh = usage(&forecast);
         assert_eq!(fresh.batteries.iter().map(|b| b.name).collect::<Vec<_>>(), ["Left", "Right"]);
         assert_eq!(fresh.note(None, EN), "Based on specifications, will be refined");
@@ -921,7 +920,7 @@ mod tests {
         let away = |waiting, refilled| {
             build(&Input {
                 lang: Lang::ENGLISH,
-                looks: LOOKS,
+                look: &BUDS2_PRO,
                 waiting,
                 status: None,
                 estimate: None,
@@ -963,7 +962,7 @@ mod tests {
         let away = |forecast: &Forecast, last_seen| {
             build(&Input {
                 lang: Lang::ENGLISH,
-                looks: LOOKS,
+                look: &BUDS2_PRO,
                 waiting: Waiting::Away,
                 status: None,
                 estimate: None,

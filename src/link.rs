@@ -150,7 +150,7 @@ impl Session {
                 }
                 (self.fall_back(outbox, true), if self.heard { POLL } else { Duration::from_secs(5) })
             }
-            Channel::Apple => match apple::listen(self.headset.apple, self.headset.model.form) {
+            Channel::Apple => match apple::listen(self.headset.apple, self.headset.model.look.form) {
                 Some(status) => (self.report(outbox, status, Source::Apple), RESCAN),
                 None => (self.fall_back(outbox, true), RESCAN),
             },

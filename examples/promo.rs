@@ -7,12 +7,13 @@ use budsbar::forecast::Forecast;
 use budsbar::gfx::{Canvas, Color, Gfx};
 use budsbar::icons::{self, Fill};
 use budsbar::lang::Lang;
-use budsbar::models::{Form, recognize};
+use budsbar::looks::{AIRPODS_PRO, BUDS2_PRO, WH_XM5};
+use budsbar::models::recognize;
 use budsbar::settings::{Percents, Settings, parse_curve};
 use budsbar::status::{Placement, Status, Unit};
 use budsbar::theme::Theme;
 use budsbar::ui::{self, Bar, Fit, Motion, Pointer, Press, Sheet};
-use budsbar::view::{self, Looks, View, Waiting};
+use budsbar::view::{self, View, Waiting};
 use shared::save;
 
 /// Twice as large as the pictures on the sheet, which itself is captured at double size.
@@ -39,7 +40,7 @@ fn main() -> windows::core::Result<()> {
         let forecast = Forecast::new(model.hours, [left, right, ""].map(parse_curve));
         view::build(&view::Input {
             lang,
-            looks: Looks { form: model.form, case: model.case },
+            look: model.look,
             waiting: Waiting::Away,
             status: Some(&status),
             estimate: forecast.estimate(&status, 0.0),
@@ -97,11 +98,11 @@ fn main() -> windows::core::Result<()> {
         widget(name, &show(MINE, status, settings), &dark, GROUND, Fit::Full, WIDGET)?;
     }
     let ink = Color::hex(0x1B1B1B, 1.0);
-    for (name, form) in [("bean", Form::Bean), ("stem", Form::Stem), ("over", Form::OverEar)] {
-        let (w, h) = (icons::whole_width(form) + 1.0, icons::HEIGHT + 1.0);
+    for (name, look) in [("bean", &BUDS2_PRO), ("stem", &AIRPODS_PRO), ("over", &WH_XM5)] {
+        let (w, h) = (icons::whole_width(look) + 1.0, icons::HEIGHT + 1.0);
         let mut c = Canvas::new(&gfx, (w * KIND).ceil() as i32, (h * KIND).ceil() as i32, KIND)?;
         c.paint(Color(0.0, 0.0, 0.0, 0.0), |c| {
-            icons::whole(c, form, (0.5, 0.5), 1.0, [Fill { level: 1.0, color: ink, empty: ink }; 2]);
+            icons::whole(c, look, (0.5, 0.5), 1.0, [Fill { level: 1.0, color: ink, empty: ink }; 2]);
         });
         save(&c, &dir, name);
     }

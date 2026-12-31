@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Takes every picture and video of the program again: README, promo sheets, social preview.
+# Takes every picture and video of the program again: README, the list of models, promo sheets, social preview.
 # Run it in Git Bash after any change in the interface, then open what it made. It needs ffmpeg and Edge.
 #   docs/shoot.sh            everything in the repository
 #   docs/shoot.sh video      also the large video and the Chinese pictures for posts, in dist/promotion
@@ -24,6 +24,7 @@ film() {
 }
 
 "$examples/pictures.exe"
+"$examples/looks.exe"
 jobs=()
 for lang in en ru uk; do
     film 2 round $lang docs/images/$lang/film.webp -vf "fps=30,format=yuva420p" -c:v libwebp_anim -q:v 80 -loop 0 &
@@ -41,4 +42,4 @@ if [ "${1:-}" = video ]; then
     "$examples/pictures.exe" zh-CN "$temp"
     for name in hero states windows; do mv "$temp/$name-light.png" "dist/promotion/zh-$name.png"; done
 fi
-git status --short docs/images promo
+git status --short docs promo

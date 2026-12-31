@@ -3,7 +3,8 @@
 
 use crate::forecast::{Band, Curve, Curves, DEFAULT_HOURS};
 use crate::lang::Lang;
-use crate::models::{Channel, Form, Model};
+use crate::looks::{BEAN, Look};
+use crate::models::{Channel, Model};
 use crate::refill::{Inside, Refill};
 use crate::wear::{Mark, Wear};
 use barkit::files;
@@ -154,7 +155,8 @@ pub struct Seen {
 pub struct Memory {
     /// 0 in a record of the old version that knew only one pair.
     address: u64,
-    pub form: Form,
+    /// What to draw until they connect.
+    pub look: &'static Look,
     /// Battery life from the specs: the learned drain can't be read without it.
     pub hours: f32,
     pub curves: Curves,
@@ -166,9 +168,9 @@ pub struct Memory {
 }
 
 impl Memory {
-    fn new(address: u64, form: Form) -> Self {
+    fn new(address: u64, look: &'static Look) -> Self {
         let (curves, refill, wear) = Default::default();
-        Self { address, form, hours: DEFAULT_HOURS, curves, last_seen: None, case: None, refill, wear }
+        Self { address, look, hours: DEFAULT_HOURS, curves, last_seen: None, case: None, refill, wear }
     }
 }
 
@@ -218,11 +220,11 @@ impl Store {
         let known = self.devices.iter().position(|d| d.address == address);
         let index = known.or_else(|| self.devices.iter().position(|d| d.address == 0).filter(|_| samsung));
         let index = index.unwrap_or_else(|| {
-            self.devices.push(Memory::new(address, model.form));
+            self.devices.push(Memory::new(address, model.look));
             self.devices.len() - 1
         });
         let device = &mut self.devices[index];
-        (device.address, device.form, device.hours) = (address, model.form, model.hours);
+        (device.address, device.look, device.hours) = (address, model.look, model.hours);
         device
     }
 
@@ -275,12 +277,7 @@ impl Store {
             let _ = write!(out, "language={}\r\n", lang.tag);
         }
         for d in &self.devices {
-            let form = match d.form {
-                Form::Bean => "bean",
-                Form::Stem => "stem",
-                Form::OverEar => "over-ear",
-            };
-            let _ = write!(out, "\r\n[{:012x}]\r\nform={form}\r\nhours={}\r\n", d.address, d.hours);
+            let _ = write!(out, "\r\n[{:012x}]\r\nform={}\r\nhours={}\r\n", d.address, d.look.name, d.hours);
             if let Some(case) = d.case {
                 let _ = write!(out, "case={case}\r\n");
             }
@@ -325,7 +322,7 @@ fn parse(text: &str) -> (Settings, Vec<Memory>) {
         if let Some(address) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
             // A broken address must not give its data to a neighbor.
             let address = u64::from_str_radix(address, 16).unwrap_or(u64::MAX);
-            devices.push(Memory::new(address, Form::Bean));
+            devices.push(Memory::new(address, &BEAN));
             continue;
         }
         let Some((key, value)) = line.split_once('=') else { continue };
@@ -365,17 +362,11 @@ fn parse(text: &str) -> (Settings, Vec<Memory>) {
             }
             _ => {
                 if devices.is_empty() {
-                    devices.push(Memory::new(0, Form::Bean));
+                    devices.push(Memory::new(0, &BEAN));
                 }
                 let Some(device) = devices.last_mut() else { continue };
                 match key {
-                    "form" => {
-                        device.form = match value {
-                            "stem" => Form::Stem,
-                            "over-ear" => Form::OverEar,
-                            _ => Form::Bean,
-                        }
-                    }
+                    "form" => device.look = Look::find(value).unwrap_or(&BEAN),
                     "hours" => {
                         device.hours = value.parse().ok().filter(|h| (1.0..=200.0).contains(h)).unwrap_or(DEFAULT_HOURS)
                     }
@@ -478,7 +469,7 @@ mod tests {
         let (settings, devices) = parse(&store.serialize());
         assert_eq!(settings, store.settings);
         assert_eq!(devices, store.devices);
-        assert_eq!((store.latest().unwrap().form, devices[1].hours), (Form::OverEar, sony.hours));
+        assert_eq!((store.latest().unwrap().look, devices[1].hours), (sony.look, sony.hours));
     }
 
     #[test]
@@ -486,7 +477,7 @@ mod tests {
         let text = "match_minutes=9999\nactivity=???\nvideo_minutes=-\nsecond_line=???\nleft=a/b 1/ -5/2\ncase=300\nlast_seen=7\nrefill=1\nin_case=300/1 5/x 7\nwear=x 5 :7 y:1/2/3\n[xyz]\ncase=5\n\u{0}=";
         let (settings, devices) = parse(text);
         assert_eq!((settings.lengths[0], settings.second_line), (180, SecondLine::Matches));
-        assert_eq!(devices, [Memory::new(0, Form::Bean)]);
+        assert_eq!(devices, [Memory::new(0, &BEAN)]);
     }
 
     #[test]

@@ -1,0 +1,51 @@
+name: A picture of my headphones
+description: Send photos of your model, and it will get a picture of its own in BudsBar
+title: "Picture: "
+labels: [headphones]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        First look into [the list](https://github.com/megatocha/BudsBar/blob/main/docs/headphones.md): your model may be there
+        already. What to photograph and how is described
+        [here](https://github.com/megatocha/BudsBar/blob/main/CONTRIBUTING.md#a-picture-of-your-headphones).
+        You can write in English, Russian or Ukrainian.
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      description: The full name with the generation, as on the box.
+      placeholder: Soundcore Liberty 4 NC
+    validations:
+      required: true
+  - type: input
+    id: bluetooth
+    attributes:
+      label: Name in Windows
+      description: >
+        Settings, Bluetooth & devices. BudsBar recognizes the model by it. If your own name is in it, leave that part out.
+      placeholder: soundcore Liberty 4 NC
+    validations:
+      required: true
+  - type: textarea
+    id: photos
+    attributes:
+      label: Photos
+      description: >
+        Drag them here. Earbuds: the left one from the outside, the inside, the front and the back, both together, the case
+        closed and open. Over-ear headphones: from the front, the left cup from the outside, from the side. Sharp, straight on,
+        on a plain background, the original files. Cover the serial number.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What makes them different
+      description: "What should be seen in the picture: a wing, a ring, a line on the stem."
+  - type: checkboxes
+    id: mine
+    attributes:
+      label: Before you send
+      options:
+        - label: I took these photos myself, and no serial number is seen in them
+          required: true
