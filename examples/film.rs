@@ -24,6 +24,9 @@ use windows::core::Result;
 
 const FPS: f32 = 60.0;
 const MINE: &str = "Galaxy Buds2 Pro";
+/// Earbuds that look nothing like each other.
+const MODELS: [&str; 6] =
+    ["AirPods Pro", "Galaxy Buds Live", "Powerbeats Pro 2", "Nothing Ear", "LinkBuds", "HUAWEI FreeClip"];
 const NOTHING: Color = Color(0.0, 0.0, 0.0, 0.0);
 const WHITE: Color = Color(1.0, 1.0, 1.0, 1.0);
 
@@ -318,18 +321,25 @@ impl<W: Write> Film<W> {
         })?;
         self.wait(0.5)?;
 
-        // Other headphones and the light theme.
+        // The light theme and other headphones: every model has a picture of its own.
         self.refilled = None;
         self.clock = 18.0 * 60.0 + 5.0;
         self.repaint(false, |film| {
-            film.name = "AirPods Pro";
+            film.name = MODELS[0];
             film.status = Some(pair(90, 80, Placement::Worn));
         })?;
-        self.wait(1.3)?;
-        self.name = "WH-1000XM5";
-        self.status = Some(Status::whole(70));
-        self.refresh();
-        self.wait(1.3)?;
+        self.wait(1.0)?;
+        for name in &MODELS[1..] {
+            self.name = name;
+            self.refresh();
+            self.wait(0.75)?;
+        }
+        for name in ["WH-1000XM5", "Nothing Headphone (1)"] {
+            self.name = name;
+            self.status = Some(Status::whole(70));
+            self.refresh();
+            self.wait(0.9)?;
+        }
 
         // Back to the first frame.
         self.repaint(true, |film| {
